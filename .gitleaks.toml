@@ -1,14 +1,14 @@
 # Gitleaks configuration for LONEWOLF OSINT.
-# Extends the default rule set; allows intentional non-secret values only.
+# Extends the default rule set. The only exceptions are the two exact
+# dummy secret values used by CI and unit tests; everything else —
+# including tests, docs and .env.example — is fully scanned.
 
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Intentional placeholder and test values (not real secrets)"
-paths = [
-    '''^\.env\.example$''',
-    '''^backend/tests/''',
-    '''^\.github/workflows/''',
-    '''^docs/''',
+description = "Exact dummy values used by CI and unit tests (not real secrets)"
+regexes = [
+    '''ci-secret-0123456789abcdef0123456789abcdef''',
+    '''test-secret-0123456789abcdef0123456789abcdef''',
 ]
