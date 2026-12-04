@@ -103,7 +103,40 @@ jobs:
         run: |
           cp .env.example .env
           docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
       - name: Gitleaks secret scanning
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  integration:
+    name: Integration (Docker Compose, smoke through Nginx)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create .env
+        run: |
+          cp .env.example .env
+          sed -i 's/^LONEWOLF_JWT_SECRET=.*/LONEWOLF_JWT_SECRET=ci-secret-0123456789abcdef0123456789abcdef/' .env
+          sed -i 's/^LONEWOLF_MASTER_KEY_V1=.*/LONEWOLF_MASTER_KEY_V1=ci-master-key/' .env
+          sed -i 's/^LONEWOLF_ENVIRONMENT=.*/LONEWOLF_ENVIRONMENT=development/' .env
+      - name: Start stack
+        run: docker compose up -d --build
+      - name: Wait for services
+        run: |
+          for i in $(seq 1 60); do
+            if docker compose ps --status running --services | grep -q worker && \\
+               docker compose exec -T backend python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready')"; then
+              echo 'Stack ready'; break
+            fi
+            if [ "$i" -eq 60 ]; then
+              docker compose logs --tail 100
+              exit 1
+            fi
+            sleep 5
+          done
+      - name: Smoke through Nginx
+        run: python3 scripts/smoke_nginx.py http://127.0.0.1:8080
+      - name: Teardown
+        if: always()
+        run: docker compose down -v
