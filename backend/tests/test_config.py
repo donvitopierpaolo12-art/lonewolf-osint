@@ -26,6 +26,19 @@ def test_development_allows_http_cookies():
     assert settings.cookie_secure is False
 
 
+def test_list_fields_parse_comma_separated_env(monkeypatch):
+    monkeypatch.setenv("LONEWOLF_ALLOWED_ORIGINS", "http://a.example,http://b.example")
+    monkeypatch.setenv("LONEWOLF_TRUSTED_PROXIES", "10.0.0.1,10.0.0.2")
+    settings = Settings(**base_kwargs())
+    assert settings.allowed_origins == ["http://a.example", "http://b.example"]
+    assert settings.trusted_proxies == ["10.0.0.1", "10.0.0.2"]
+
+
+def test_trusted_proxies_default_empty():
+    settings = Settings(**base_kwargs())
+    assert settings.trusted_proxies == []
+
+
 def test_refresh_cookie_flags_development(monkeypatch):
     monkeypatch.setattr("app.auth.service.get_settings", get_settings)
     response = Response()

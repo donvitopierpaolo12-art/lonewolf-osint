@@ -1,7 +1,8 @@
 from functools import lru_cache
+from typing import Annotated
 
 from pydantic import Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -23,9 +24,15 @@ class Settings(BaseSettings):
     refresh_token_days: int = 7
 
     cookie_secure: bool = False
-    allowed_origins: list[str] = Field(
+    # NoDecode: env values are comma-separated strings handled by
+    # split_origins, not JSON.
+    allowed_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://localhost:3000"]
     )
+    # IPs allowed to set X-Forwarded-For (e.g. the Nginx container address).
+    # Empty by default: without a trusted proxy the direct peer is always
+    # used and forwarded headers are ignored.
+    trusted_proxies: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     bootstrap_admin_email: str | None = None
     bootstrap_admin_password: str | None = None
@@ -37,7 +44,7 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
 
-    @field_validator("allowed_origins", mode="before")
+    @field_validator("allowed_origins", "trusted_proxies", mode="before")
     @classmethod
     def split_origins(cls, v: object) -> object:
         if isinstance(v, str):
