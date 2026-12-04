@@ -1,0 +1,85 @@
+name: lonewolf-osint
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-lonewolf}
+      POSTGRES_USER: ${POSTGRES_USER:-lonewolf}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lonewolf} -d ${POSTGRES_DB:-lonewolf}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redisdata:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      LONEWOLF_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-lonewolf}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lonewolf}
+      LONEWOLF_REDIS_URL: redis://redis:6379/0
+    command: sh -c "alembic upgrade head && uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000"
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    networks:
+      - internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/live')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  worker:
+    build: ./backend
+    env_file: .env
+    environment:
+      LONEWOLF_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-lonewolf}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lonewolf}
+      LONEWOLF_REDIS_URL: redis://redis:6379/0
+    command: arq app.workers.worker.WorkerSettings
+    networks:
+      - internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "${FRONTEND_PORT:-8080}:8080"
+    networks:
+      - internal
+    depends_on:
+      backend:
+        condition: service_started
+
+networks:
+  internal:
+
+volumes:
+  pgdata:
+  redisdata:
