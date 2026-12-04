@@ -35,9 +35,13 @@ services:
     environment:
       LONEWOLF_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-lonewolf}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lonewolf}
       LONEWOLF_REDIS_URL: redis://redis:6379/0
-    command: sh -c "alembic upgrade head && uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000"
-    ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      # Only the Nginx container (fixed address on the internal subnet) may
+      # set X-Forwarded-For; direct requests keep their own peer IP.
+      LONEWOLF_TRUSTED_PROXIES: 172.28.0.10
+    # --no-proxy-headers: uvicorn must never rewrite request.client from
+    # X-Forwarded-For; proxy trust is decided solely by the application
+    # (LONEWOLF_TRUSTED_PROXIES), so no layer can be bypassed.
+    command: sh -c "alembic upgrade head && uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-proxy-headers"
     networks:
       - internal
     depends_on:
@@ -72,13 +76,18 @@ services:
     ports:
       - "${FRONTEND_PORT:-8080}:8080"
     networks:
-      - internal
+      internal:
+        ipv4_address: 172.28.0.10
     depends_on:
       backend:
         condition: service_started
 
 networks:
   internal:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
 
 volumes:
   pgdata:

@@ -20,4 +20,6 @@ USER lonewolf
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+# --no-proxy-headers keeps request.client as the raw peer; forwarded-header
+# trust is enforced at application level (LONEWOLF_TRUSTED_PROXIES only).
+CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]

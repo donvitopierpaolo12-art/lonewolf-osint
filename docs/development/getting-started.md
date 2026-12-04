@@ -15,9 +15,19 @@ docker compose up -d --build
 docker compose ps            # wait for healthy
 ```
 
-- Frontend: http://localhost:8080
-- Backend API: http://localhost:8000/api/v1/health/live
-- API docs (development only): http://localhost:8000/api/docs
+- Frontend (public entrypoint): http://localhost:8080
+- The backend is NOT published on the host by default: Nginx proxies `/api` to
+  it over the internal Docker network (subnet `172.28.0.0/16`, Nginx pinned to
+  `172.28.0.10` and declared in `LONEWOLF_TRUSTED_PROXIES`).
+
+### Direct backend access (development only)
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+```
+
+Publishes the backend on `127.0.0.1:8000` only (never all interfaces).
+API docs (development only): http://localhost:8000/api/docs
 
 ### Stop
 
@@ -42,7 +52,7 @@ docker compose exec backend alembic downgrade base
 docker compose logs -f backend worker
 docker compose exec postgres psql -U lonewolf -d lonewolf
 docker compose exec redis redis-cli ping
-curl -s http://localhost:8000/api/v1/health/ready
+docker compose exec backend python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready')"
 ```
 
 ## Local development without Docker

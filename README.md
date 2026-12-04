@@ -13,7 +13,20 @@ cp .env.example .env   # then fill in real values
 docker compose up -d --build
 ```
 
-Frontend: http://localhost:8080 · API: http://localhost:8000/api/v1/health/live
+Frontend (public entrypoint): http://localhost:8080 · Backend health inside the stack: `docker compose exec backend python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/live')"`
+
+The backend is not published on the host by default; Nginx is the single
+public entrypoint. For direct API access during development use the explicit
+loopback-only overlay:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+# API then reachable at http://localhost:8000 (127.0.0.1 only)
+```
+
+Client IPs behind the proxy: the backend trusts only `LONEWOLF_TRUSTED_PROXIES`
+(the fixed Nginx address `172.28.0.10` on the internal subnet) when reading
+`X-Forwarded-For`; direct requests cannot forge their address.
 
 Full instructions: [docs/development/getting-started.md](docs/development/getting-started.md)
 
