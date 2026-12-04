@@ -1,9 +1,11 @@
 import os
 from collections.abc import AsyncGenerator
 
-os.environ.setdefault("LONEWOLF_JWT_SECRET", "test-secret-0123456789abcdef0123456789abcdef")
-os.environ.setdefault("LONEWOLF_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
-os.environ.setdefault("LONEWOLF_REDIS_URL", "redis://localhost:6390/9")
+os.environ["LONEWOLF_JWT_SECRET"] = "test-secret-0123456789abcdef0123456789abcdef"
+os.environ["LONEWOLF_DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
+# Tests must never reach a real Redis: an unreachable URL keeps the rate
+# limiter fail-open and the readiness check deterministic.
+os.environ["LONEWOLF_REDIS_URL"] = "redis://localhost:6390/9"
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
