@@ -68,7 +68,13 @@ async def issue_csrf_token(db: AsyncSession, session: Session) -> str:
 
 async def create_login_session(
     db: AsyncSession, *, user: User, request: Request, response: Response
-) -> str:
+) -> tuple[Session, str]:
+    """Create session + refresh token family and set cookies.
+
+    Returns the exact created Session (for access-token issuance) together
+    with the CSRF token, so concurrent logins can never be cross-wired via
+    an ORDER BY created_at lookup.
+    """
     settings = get_settings()
     now = datetime.now(UTC)
     family = RefreshTokenFamily(user_id=user.id)
@@ -114,7 +120,7 @@ async def create_login_session(
         samesite="lax",
         path=CSRF_PATH,
     )
-    return csrf_token
+    return session, csrf_token
 
 
 async def rotate_refresh_token(

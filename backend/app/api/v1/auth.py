@@ -1,6 +1,5 @@
 from fastapi import APIRouter, Request, Response
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import service as auth_service
 from app.auth.dependencies import CurrentUser, DbSession
@@ -13,7 +12,7 @@ from app.core.security import (
     create_access_token,
     verify_password,
 )
-from app.models import Session, User
+from app.models import User
 from app.schemas.auth import AccessOut, LoginIn, MeOut, SimpleOut
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -37,25 +36,13 @@ async def login(
     ):
         raise AuthError("Invalid credentials.")
 
-    csrf = await auth_service.create_login_session(
+    session, _csrf = await auth_service.create_login_session(
         db, user=user, request=request, response=response
     )
-    del csrf
-    access_token = await _issue_access_for_latest_session(db, user)
-    return AccessOut(access_token=access_token, expires_in=get_settings().access_token_minutes * 60)
-
-
-async def _issue_access_for_latest_session(db: AsyncSession, user: User) -> str:
-    result = await db.execute(
-        select(Session).where(Session.user_id == user.id).order_by(Session.created_at.desc())
-    )
-    session = result.scalars().first()
-    if session is None:
-        raise AuthError("Session creation failed.")
-    token, _ = create_access_token(
+    access_token, _ = create_access_token(
         user_id=str(user.id), role=user.role.value, session_id=str(session.id)
     )
-    return token
+    return AccessOut(access_token=access_token, expires_in=get_settings().access_token_minutes * 60)
 
 
 @router.post("/refresh", response_model=AccessOut)

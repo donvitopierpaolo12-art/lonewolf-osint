@@ -1,6 +1,10 @@
 
+import asyncio
+import uuid
+
 from sqlalchemy import select
 
+from app.core.security import decode_access_token
 from app.models import RefreshToken, RefreshTokenFamily
 from tests.conftest import TEST_ORIGIN, extract_cookie, login
 
@@ -143,6 +147,42 @@ async def test_logout_revokes_session(client, seed_users, db_sessionmaker):
         "/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['access_token']}"}
     )
     assert me_after.status_code == 401
+
+
+async def test_login_access_token_bound_to_created_session(
+    client, seed_users, db_sessionmaker
+):
+    from app.models import Session as SessionModel
+
+    tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
+    sid = str(decode_access_token(tokens["access_token"])["sid"])
+
+    async with db_sessionmaker() as db:
+        session_row = await db.get(SessionModel, uuid.UUID(sid))
+    assert session_row is not None
+    assert session_row.user_id == seed_users["admin"].id
+
+
+async def test_concurrent_logins_get_distinct_sessions_and_refresh(
+    client, seed_users, db_sessionmaker
+):
+    from app.models import Session as SessionModel
+
+    first, second = await asyncio.gather(
+        login(client, "admin@example.org", "AdminPassw0rd!"),
+        login(client, "admin@example.org", "AdminPassw0rd!"),
+    )
+    sid_first = str(decode_access_token(first["access_token"])["sid"])
+    sid_second = str(decode_access_token(second["access_token"])["sid"])
+    assert sid_first != sid_second
+
+    async with db_sessionmaker() as db:
+        assert await db.get(SessionModel, uuid.UUID(sid_first)) is not None
+        assert await db.get(SessionModel, uuid.UUID(sid_second)) is not None
+
+    for tokens in (first, second):
+        response = await _refresh(client, tokens)
+        assert response.status_code == 200, response.text
 
 
 async def test_csrf_token_never_in_url(client, seed_users):
