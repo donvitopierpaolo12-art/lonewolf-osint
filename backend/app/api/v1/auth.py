@@ -26,6 +26,7 @@ async def login(
     response: Response,
     db: DbSession,
 ) -> AccessOut:
+    validate_origin(request)
     await check_login_rate_limit(request, payload.email)
     result = await db.execute(select(User).where(User.email == payload.email))
     user = result.scalar_one_or_none()
