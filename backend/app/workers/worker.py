@@ -14,6 +14,20 @@ logger = logging.getLogger(__name__)
 
 LEASE_SECONDS = 300
 HEARTBEAT_SECONDS = 30
+QUEUED_GRACE_SECONDS = 60
+
+JOB_HANDLER = "run_job"
+
+
+async def enqueue_job_id(ctx: dict, job_id: str) -> bool:
+    """Enqueue an ARQ task keyed by the DB job id (deduplicated by ARQ)."""
+    redis = ctx.get("redis")
+    if redis is None:
+        return False
+    enqueued = await redis.enqueue_job(
+        JOB_HANDLER, job_id, _job_id=job_id
+    )
+    return enqueued is not None
 
 
 async def startup(ctx: dict) -> None:
@@ -26,8 +40,13 @@ async def shutdown(ctx: dict) -> None:
     logger.info("LONEWOLF worker stopped.")
 
 
-async def demo_job(ctx: dict, job_id: str) -> str:
-    """Claim a queued job atomically and mark it done (foundation demo job)."""
+async def run_job(ctx: dict, job_id: str) -> str:
+    """Claim a queued job atomically and mark it done (foundation handler).
+
+    Delivery is at-least-once: the conditional UPDATE with the claimed
+    lease token fences any worker whose lease has expired or been
+    superseded. No exactly-once guarantee is claimed.
+    """
     async with ctx["db_sessionmaker"]() as db:
         claimed = await db.execute(
             update(Job)
@@ -35,7 +54,7 @@ async def demo_job(ctx: dict, job_id: str) -> str:
             .values(
                 status=JobStatus.running,
                 lease_token=uuid.uuid4(),
-                worker_id=ctx.get("worker_id", "demo"),
+                worker_id=ctx.get("worker_id", "worker"),
                 heartbeat_at=datetime.now(UTC),
                 lease_expires_at=datetime.now(UTC) + timedelta(seconds=LEASE_SECONDS),
             )
@@ -69,22 +88,26 @@ async def demo_job(ctx: dict, job_id: str) -> str:
 
 
 async def reconcile_jobs(ctx: dict) -> int:
-    """Reconciler: mark running jobs with expired leases as stuck.
+    """Reconciler: PostgreSQL is the source of truth.
 
-    The lease expiry comparison happens in Python (with ensure_utc) so the
-    behavior is identical on PostgreSQL and on SQLite-based tests; the
-    final UPDATE is conditional on id + status to stay race-safe.
+    - running jobs with expired leases become stuck (lease fencing keeps
+      any late writer out);
+    - queued jobs that were never delivered to Redis (e.g. Redis was down
+      at enqueue time, or a crash happened between commit and enqueue) are
+      re-enqueued with the DB id as the ARQ job id, so duplicates are
+      deduplicated and delivery stays at-least-once.
     """
     now = datetime.now(UTC)
     actions = 0
+    enqueue = ctx.get("enqueue", enqueue_job_id)
     async with ctx["db_sessionmaker"]() as db:
-        candidates = await db.execute(
+        running = await db.execute(
             select(Job).where(
                 Job.status == JobStatus.running,
                 Job.lease_expires_at.is_not(None),
             )
         )
-        for job in candidates.scalars():
+        for job in running.scalars():
             if ensure_utc(job.lease_expires_at) > now:
                 continue
             result = await db.execute(
@@ -94,12 +117,33 @@ async def reconcile_jobs(ctx: dict) -> int:
                 .execution_options(synchronize_session=False)
             )
             actions += result.rowcount or 0
+
+        stale_queued = await db.execute(
+            select(Job).where(
+                Job.status == JobStatus.queued,
+                Job.created_at.is_not(None),
+            )
+        )
+        for job in stale_queued.scalars():
+            if ensure_utc(job.created_at) > now - timedelta(
+                seconds=QUEUED_GRACE_SECONDS
+            ):
+                continue
+            delivered = await enqueue(ctx, str(job.id))
+            if delivered:
+                actions += 1
+                logger.info("Re-enqueued undelivered job %s", job.id)
+            else:
+                logger.warning(
+                    "Could not re-enqueue job %s (Redis unavailable); will retry.",
+                    job.id,
+                )
         await db.commit()
     return actions
 
 
 class WorkerSettings:
-    functions = [demo_job, reconcile_jobs]
+    functions = [run_job, reconcile_jobs]
     cron_jobs = [cron(reconcile_jobs, second={0}, unique=True)]
     on_startup = startup
     on_shutdown = shutdown
