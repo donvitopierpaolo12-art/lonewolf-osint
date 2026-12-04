@@ -64,7 +64,9 @@ jobs:
           alembic downgrade base
           alembic upgrade head
       - name: Dependency security audit
-        run: pip-audit --strict
+        run: |
+          pip freeze --exclude lonewolf-backend > /tmp/requirements-frozen.txt
+          pip-audit --strict --no-deps -r /tmp/requirements-frozen.txt
 
   frontend:
     name: Frontend (lint, types, tests, build)
