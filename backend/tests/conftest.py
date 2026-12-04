@@ -29,6 +29,7 @@ class FakeRedis:
 
     def __init__(self) -> None:
         self.counters: dict[str, int] = {}
+        self.ttls: dict[str, int | None] = {}
         self.fail_on_incr = False
 
     async def incr(self, key: str) -> int:
@@ -38,7 +39,16 @@ class FakeRedis:
         return self.counters[key]
 
     async def expire(self, key: str, ttl: int) -> None:
-        return None
+        self.ttls[key] = ttl
+
+    async def eval(self, script: str, numkeys: int, key: str, ttl: int) -> int:
+        """Mirror the atomic INCR + TTL-repair rate-limit script."""
+        if self.fail_on_incr:
+            raise ConnectionError("redis down")
+        self.counters[key] = self.counters.get(key, 0) + 1
+        if self.ttls.get(key) is None:
+            self.ttls[key] = int(ttl)
+        return self.counters[key]
 
 
 @pytest_asyncio.fixture(autouse=True)
