@@ -23,6 +23,33 @@ TEST_DATABASE_URL = os.environ.get(
 )
 
 
+class FakeRedis:
+    """In-memory stand-in for the rate limiter (fail-closed path needs a
+    working limiter in tests; a real Redis must never be contacted)."""
+
+    def __init__(self) -> None:
+        self.counters: dict[str, int] = {}
+        self.fail_on_incr = False
+
+    async def incr(self, key: str) -> int:
+        if self.fail_on_incr:
+            raise ConnectionError("redis down")
+        self.counters[key] = self.counters.get(key, 0) + 1
+        return self.counters[key]
+
+    async def expire(self, key: str, ttl: int) -> None:
+        return None
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def fake_rate_limit_redis(monkeypatch):
+    import app.auth.ratelimit as ratelimit
+
+    redis = FakeRedis()
+    monkeypatch.setattr(ratelimit, "get_redis", lambda: redis)
+    return redis
+
+
 @pytest_asyncio.fixture
 async def db_engine() -> AsyncGenerator:
     engine = create_async_engine(TEST_DATABASE_URL)
