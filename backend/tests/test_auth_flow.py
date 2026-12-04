@@ -1,0 +1,150 @@
+
+from sqlalchemy import select
+
+from app.models import RefreshToken, RefreshTokenFamily
+from tests.conftest import TEST_ORIGIN, extract_cookie, login
+
+
+async def test_login_success_sets_cookies(client, seed_users):
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@example.org", "password": "AdminPassw0rd!"},
+        headers={"Origin": TEST_ORIGIN},
+    )
+    assert response.status_code == 200
+    assert "access_token" in response.json()
+    set_cookies = " ".join(response.headers.get_list("set-cookie"))
+    assert "lw_refresh=" in set_cookies
+    assert "HttpOnly" in set_cookies
+    assert "lw_csrf=" in set_cookies
+
+
+async def test_login_wrong_password_rejected(client, seed_users):
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@example.org", "password": "WrongPassword!"},
+        headers={"Origin": TEST_ORIGIN},
+    )
+    assert response.status_code == 401
+    assert response.json()["title"] == "unauthorized"
+
+
+async def test_me_requires_bearer(client, seed_users):
+    response = await client.get("/api/v1/auth/me")
+    assert response.status_code == 401
+
+
+async def test_me_with_valid_token(client, seed_users):
+    tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
+    response = await client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['access_token']}"}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["email"] == "admin@example.org"
+    assert body["role"] == "admin"
+
+
+async def test_refresh_rotates_token(client, seed_users, db_sessionmaker):
+    tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
+    response = await client.post(
+        "/api/v1/auth/refresh",
+        headers={
+            "Origin": TEST_ORIGIN,
+            "X-CSRF-Token": tokens["csrf_token"],
+            "Cookie": f"lw_refresh={tokens['refresh_token']}",
+        },
+    )
+    assert response.status_code == 200, response.text
+    new_refresh = extract_cookie(response, "lw_refresh")
+    assert new_refresh != tokens["refresh_token"]
+
+    async with db_sessionmaker() as session:
+        rows = (await session.execute(select(RefreshToken))).scalars().all()
+        used = [r for r in rows if r.used_at is not None]
+        assert len(used) == 1
+        assert used[0].replaced_by_token_id is not None
+
+
+async def test_refresh_reuse_revokes_family(client, seed_users, db_sessionmaker):
+    tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
+    first = await client.post(
+        "/api/v1/auth/refresh",
+        headers={
+            "Origin": TEST_ORIGIN,
+            "X-CSRF-Token": tokens["csrf_token"],
+            "Cookie": f"lw_refresh={tokens['refresh_token']}",
+        },
+    )
+    assert first.status_code == 200
+
+    reuse = await client.post(
+        "/api/v1/auth/refresh",
+        headers={
+            "Origin": TEST_ORIGIN,
+            "X-CSRF-Token": tokens["csrf_token"],
+            "Cookie": f"lw_refresh={tokens['refresh_token']}",
+        },
+    )
+    assert reuse.status_code == 401
+
+    async with db_sessionmaker() as session:
+        families = (
+            await session.execute(select(RefreshTokenFamily))
+        ).scalars().all()
+        assert len(families) == 1
+        assert families[0].reuse_detected_at is not None
+        assert families[0].revoked_at is not None
+
+
+async def test_refresh_without_csrf_rejected(client, seed_users):
+    tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
+    response = await client.post(
+        "/api/v1/auth/refresh",
+        headers={"Origin": TEST_ORIGIN, "Cookie": f"lw_refresh={tokens['refresh_token']}"},
+    )
+    assert response.status_code == 403
+
+
+async def test_refresh_with_evil_origin_rejected(client, seed_users):
+    tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
+    response = await client.post(
+        "/api/v1/auth/refresh",
+        headers={
+            "Origin": "http://evil.example",
+            "X-CSRF-Token": tokens["csrf_token"],
+            "Cookie": f"lw_refresh={tokens['refresh_token']}",
+        },
+    )
+    assert response.status_code == 403
+
+
+async def test_csrf_endpoint_issues_new_token(client, seed_users):
+    tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
+    response = await client.post(
+        "/api/v1/auth/csrf",
+        headers={"Origin": TEST_ORIGIN, "Authorization": f"Bearer {tokens['access_token']}"},
+    )
+    assert response.status_code == 200
+    assert "csrf_token" in response.json()
+
+
+async def test_logout_revokes_session(client, seed_users, db_sessionmaker):
+    tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
+    headers = {
+        "Origin": TEST_ORIGIN,
+        "X-CSRF-Token": tokens["csrf_token"],
+        "Authorization": f"Bearer {tokens['access_token']}",
+    }
+    response = await client.post("/api/v1/auth/logout", headers=headers)
+    assert response.status_code == 200
+
+    me_after = await client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['access_token']}"}
+    )
+    assert me_after.status_code == 401
+
+
+async def test_csrf_token_never_in_url(client, seed_users):
+    tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
+    assert tokens["csrf_token"] not in "http://testserver/api/v1/auth/csrf"

@@ -1,0 +1,25 @@
+Metadata-Version: 2.4
+Name: lonewolf-backend
+Version: 0.1.0
+Summary: LONEWOLF OSINT - backend API
+Requires-Python: >=3.12
+Requires-Dist: fastapi>=0.115.6
+Requires-Dist: uvicorn[standard]>=0.34.0
+Requires-Dist: pydantic[email]>=2.10.4
+Requires-Dist: pydantic-settings>=2.7.1
+Requires-Dist: sqlalchemy[asyncio]>=2.0.37
+Requires-Dist: asyncpg>=0.30.0
+Requires-Dist: alembic>=1.14.1
+Requires-Dist: redis>=5.2.1
+Requires-Dist: httpx>=0.28.1
+Requires-Dist: arq>=0.26.1
+Requires-Dist: argon2-cffi>=23.1.0
+Requires-Dist: pyjwt>=2.10.1
+Requires-Dist: cryptography>=44.0.0
+Provides-Extra: dev
+Requires-Dist: pytest>=8.3.4; extra == "dev"
+Requires-Dist: pytest-asyncio>=0.25.2; extra == "dev"
+Requires-Dist: aiosqlite>=0.20.0; extra == "dev"
+Requires-Dist: ruff>=0.9.2; extra == "dev"
+Requires-Dist: mypy>=1.14.1; extra == "dev"
+Requires-Dist: pip-audit>=2.7.3; extra == "dev"
