@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     DateTime,
     Enum,
     ForeignKey,
@@ -85,8 +86,8 @@ class CryptoKeyState(Base):
     key_version: Mapped[int] = mapped_column(Integer, primary_key=True)
     algorithm: Mapped[str] = mapped_column(String(32), default="AES-256-GCM")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    encrypt_count: Mapped[int] = mapped_column(Integer, default=0)
-    encrypt_limit: Mapped[int] = mapped_column(Integer, default=2**31)
+    encrypt_count: Mapped[int] = mapped_column(BigInteger, default=0)
+    encrypt_limit: Mapped[int] = mapped_column(BigInteger, default=2**63 - 1)
     status: Mapped[str] = mapped_column(String(16), default="active")
     rotation_progress: Mapped[str | None] = mapped_column(String(64), nullable=True)
 

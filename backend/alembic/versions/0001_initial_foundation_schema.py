@@ -22,8 +22,8 @@ def upgrade() -> None:
     sa.Column('key_version', sa.Integer(), nullable=False),
     sa.Column('algorithm', sa.String(length=32), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('(CURRENT_TIMESTAMP)'), nullable=False),
-    sa.Column('encrypt_count', sa.Integer(), nullable=False),
-    sa.Column('encrypt_limit', sa.Integer(), nullable=False),
+    sa.Column('encrypt_count', sa.BigInteger(), nullable=False),
+    sa.Column('encrypt_limit', sa.BigInteger(), nullable=False),
     sa.Column('status', sa.String(length=16), nullable=False),
     sa.Column('rotation_progress', sa.String(length=64), nullable=True),
     sa.PrimaryKeyConstraint('key_version', name=op.f('pk_crypto_key_state'))

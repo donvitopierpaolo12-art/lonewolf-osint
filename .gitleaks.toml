@@ -1,0 +1,14 @@
+# Gitleaks configuration for LONEWOLF OSINT.
+# Extends the default rule set; allows intentional non-secret values only.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Intentional placeholder and test values (not real secrets)"
+paths = [
+    '''^\.env\.example$''',
+    '''^backend/tests/''',
+    '''^\.github/workflows/''',
+    '''^docs/''',
+]
