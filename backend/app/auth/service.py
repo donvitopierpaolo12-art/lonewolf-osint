@@ -21,7 +21,9 @@ from app.core.timeutils import ensure_utc, utcnow
 from app.models import RefreshToken, RefreshTokenFamily, Session, User
 from app.services.audit import record_audit
 
-CSRF_PATH = "/api/v1"
+# Readable by the SPA at any document path so it can recover the CSRF token
+# after a page reload (required to refresh the session).
+CSRF_PATH = "/"
 
 
 def _refresh_expires_at() -> datetime:
