@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -43,6 +43,14 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             return [o.strip() for o in v.split(",") if o.strip()]
         return v
+
+    @model_validator(mode="after")
+    def enforce_secure_cookies_in_production(self) -> "Settings":
+        if self.environment == "production" and not self.cookie_secure:
+            raise ValueError(
+                "LONEWOLF_COOKIE_SECURE must be true when LONEWOLF_ENVIRONMENT=production"
+            )
+        return self
 
 
 @lru_cache
