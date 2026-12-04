@@ -148,3 +148,105 @@ async def test_logout_revokes_session(client, seed_users, db_sessionmaker):
 async def test_csrf_token_never_in_url(client, seed_users):
     tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
     assert tokens["csrf_token"] not in "http://testserver/api/v1/auth/csrf"
+
+
+async def _refresh(client, tokens):
+    return await client.post(
+        "/api/v1/auth/refresh",
+        headers={
+            "Origin": TEST_ORIGIN,
+            "X-CSRF-Token": tokens["csrf_token"],
+            "Cookie": f"lw_refresh={tokens['refresh_token']}",
+        },
+    )
+
+
+async def _expire_session(db_sessionmaker, tokens, field):
+    import uuid as uuid_mod
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from app.models import Session as SessionModel
+
+    async with db_sessionmaker() as db:
+        await db.execute(
+            update(SessionModel)
+            .where(SessionModel.id == uuid_mod.UUID(tokens["session_id"]))
+            .values(**{field: datetime.now(UTC) - timedelta(minutes=5)})
+        )
+        await db.commit()
+
+
+async def _latest_session_id(db_sessionmaker):
+    from sqlalchemy import select
+
+    from app.models import Session as SessionModel
+
+    async with db_sessionmaker() as db:
+        rows = (
+            (await db.execute(select(SessionModel).order_by(SessionModel.created_at)))
+            .scalars()
+            .all()
+        )
+        return str(rows[-1].id)
+
+
+async def test_refresh_rejected_when_session_idle_expired(
+    client, seed_users, db_sessionmaker
+):
+    tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
+    tokens["session_id"] = await _latest_session_id(db_sessionmaker)
+    await _expire_session(db_sessionmaker, tokens, "idle_expires_at")
+
+    response = await _refresh(client, tokens)
+    assert response.status_code == 401
+
+    me = await client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['access_token']}"}
+    )
+    assert me.status_code == 401
+
+
+async def test_refresh_rejected_when_session_absolute_expired(
+    client, seed_users, db_sessionmaker
+):
+    tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
+    tokens["session_id"] = await _latest_session_id(db_sessionmaker)
+    await _expire_session(db_sessionmaker, tokens, "absolute_expires_at")
+
+    response = await _refresh(client, tokens)
+    assert response.status_code == 401
+
+
+async def test_refresh_rejected_when_session_revoked(
+    client, seed_users, db_sessionmaker
+):
+    tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
+    tokens["session_id"] = await _latest_session_id(db_sessionmaker)
+
+    import uuid as uuid_mod
+    from datetime import UTC, datetime
+
+    from sqlalchemy import update
+
+    from app.models import Session as SessionModel
+
+    async with db_sessionmaker() as db:
+        await db.execute(
+            update(SessionModel)
+            .where(SessionModel.id == uuid_mod.UUID(tokens["session_id"]))
+            .values(revoked_at=datetime.now(UTC))
+        )
+        await db.commit()
+
+    response = await _refresh(client, tokens)
+    assert response.status_code == 401
+
+    async with db_sessionmaker() as db:
+        families = (
+            (await db.execute(select(RefreshTokenFamily))).scalars().all()
+        )
+        assert all(f.revoked_at is None for f in families), (
+            "session revocation must not be confused with family revocation"
+        )

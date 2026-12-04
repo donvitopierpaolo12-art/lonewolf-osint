@@ -152,7 +152,11 @@ async def rotate_refresh_token(
     csrf_hash = session.csrf_hash
     if csrf_hash is None or not constant_time_equals(sha256_hex(csrf_header), csrf_hash):
         raise ForbiddenError("CSRF token invalid.")
-    if session.revoked_at is not None or ensure_utc(session.absolute_expires_at) <= now:
+    if (
+        session.revoked_at is not None
+        or ensure_utc(session.absolute_expires_at) <= now
+        or ensure_utc(session.idle_expires_at) <= now
+    ):
         raise AuthError("Session expired or revoked.")
 
     new_refresh = new_opaque_token()
