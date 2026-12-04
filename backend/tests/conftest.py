@@ -16,14 +16,19 @@ from app.main import create_app
 from app.models import User, UserRole
 
 TEST_ORIGIN = "http://localhost:5173"
+TEST_DATABASE_URL = os.environ.get(
+    "LONEWOLF_TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:"
+)
 
 
 @pytest_asyncio.fixture
 async def db_engine() -> AsyncGenerator:
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    engine = create_async_engine(TEST_DATABASE_URL)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield engine
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 
