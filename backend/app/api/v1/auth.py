@@ -4,10 +4,11 @@ from sqlalchemy import select
 from app.auth import service as auth_service
 from app.auth.dependencies import CurrentUser, DbSession
 from app.auth.origin import validate_origin
-from app.auth.ratelimit import check_login_rate_limit
+from app.auth.ratelimit import check_login_rate_limit, record_failed_login
 from app.core.config import get_settings
 from app.core.errors import AuthError
 from app.core.security import (
+    DUMMY_PASSWORD_HASH,
     REFRESH_COOKIE_NAME,
     create_access_token,
     verify_password,
@@ -29,11 +30,16 @@ async def login(
     await check_login_rate_limit(request, payload.email)
     result = await db.execute(select(User).where(User.email == payload.email))
     user = result.scalar_one_or_none()
-    if (
-        user is None
-        or not verify_password(payload.password, user.password_hash)
-        or not user.is_active
-    ):
+    if user is None:
+        # Unknown account: run one Argon2id verification against the dummy
+        # hash so the work factor matches the "wrong password" path and
+        # account existence cannot be inferred from response timing, then
+        # count the failure against the (normalized, opaque) account key.
+        verify_password(payload.password, DUMMY_PASSWORD_HASH)
+        await record_failed_login(payload.email)
+        raise AuthError("Invalid credentials.")
+    if not verify_password(payload.password, user.password_hash) or not user.is_active:
+        await record_failed_login(payload.email)
         raise AuthError("Invalid credentials.")
 
     session, _csrf = await auth_service.create_login_session(

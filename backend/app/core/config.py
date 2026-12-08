@@ -1,8 +1,15 @@
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Final
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# Fail closed: only these environments exist. Anything else (empty,
+# whitespace-only, unknown) must refuse to start rather than silently
+# running without production protections.
+ALLOWED_ENVIRONMENTS: Final[frozenset[str]] = frozenset(
+    {"development", "test", "production"}
+)
 
 
 class Settings(BaseSettings):
@@ -41,8 +48,25 @@ class Settings(BaseSettings):
     login_rate_limit_ip_window_s: int = 300
     login_rate_limit_user: int = 5
     login_rate_limit_user_window_s: int = 900
+    # Dedicated secret for HMAC-SHA256 of rate-limit account keys. When set,
+    # account identifiers in Redis keys cannot be reversed by dictionary;
+    # when empty a plain SHA-256 digest is used (still opaque and fixed
+    # length, but reversible by guessing known emails). Mandatory in
+    # production: see enforce_production_security.
+    redis_key_hmac_secret: str = ""
 
     log_level: str = "INFO"
+
+    # Normalize once so every environment comparison (production security
+    # checks, docs flag, worker logging) sees the same canonical value;
+    # "Production" or " production " can never bypass production-only
+    # validation. Unknown values are rejected by validate_environment_allowed.
+    @field_validator("environment", mode="before")
+    @classmethod
+    def normalize_environment(cls, v: object) -> object:
+        if isinstance(v, str):
+            return v.strip().lower()
+        return v
 
     @field_validator("allowed_origins", "trusted_proxies", mode="before")
     @classmethod
@@ -51,11 +75,37 @@ class Settings(BaseSettings):
             return [o.strip() for o in v.split(",") if o.strip()]
         return v
 
+    # Runs on the normalized value (see normalize_environment); an explicitly
+    # empty or unknown environment is a configuration error, never a fallback
+    # to development. Omitting the variable entirely keeps the documented
+    # "development" default.
+    @field_validator("environment")
+    @classmethod
+    def validate_environment_allowed(cls, v: str) -> str:
+        if v not in ALLOWED_ENVIRONMENTS:
+            allowed = ", ".join(sorted(ALLOWED_ENVIRONMENTS))
+            raise ValueError(
+                f"LONEWOLF_ENVIRONMENT must be one of: {allowed}"
+            )
+        return v
+
     @model_validator(mode="after")
-    def enforce_secure_cookies_in_production(self) -> "Settings":
-        if self.environment == "production" and not self.cookie_secure:
+    def enforce_production_security(self) -> "Settings":
+        if self.environment != "production":
+            return self
+        if not self.cookie_secure:
             raise ValueError(
                 "LONEWOLF_COOKIE_SECURE must be true when LONEWOLF_ENVIRONMENT=production"
+            )
+        # Fail closed: in production the rate limiter must never fall back to
+        # plain SHA-256 account keys (reversible by dictionary). The value is
+        # only validated, never normalized or transformed; the message never
+        # includes the secret itself.
+        if len(self.redis_key_hmac_secret.strip()) < 32:
+            raise ValueError(
+                "LONEWOLF_REDIS_KEY_HMAC_SECRET must be set to at least 32 "
+                "characters of cryptographically random data when "
+                "LONEWOLF_ENVIRONMENT=production"
             )
         return self
 

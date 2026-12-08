@@ -3,6 +3,7 @@ import hmac
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Final
 
 import jwt
 from argon2 import PasswordHasher
@@ -11,6 +12,16 @@ from argon2.exceptions import VerifyMismatchError
 from app.core.config import get_settings
 
 _ph = PasswordHasher()
+
+# One Argon2id hash of a random value, computed once at import time with the
+# same PasswordHasher (and therefore the same parameters) used for real
+# password hashes. It equalizes the work factor of the "unknown account"
+# login path so account existence cannot be inferred from response timing;
+# no secret material is embedded in the source.
+DUMMY_PASSWORD_HASH: Final[str] = _ph.hash(secrets.token_urlsafe(32))
+
+JWT_ISSUER: Final[str] = "lonewolf-osint"
+JWT_AUDIENCE: Final[str] = "lonewolf-osint-api"
 
 REFRESH_COOKIE_NAME = "lw_refresh"
 CSRF_COOKIE_NAME = "lw_csrf"
@@ -53,6 +64,8 @@ def create_access_token(*, user_id: str, role: str, session_id: str) -> tuple[st
         "jti": str(uuid.uuid4()),
         "iat": int(now.timestamp()),
         "exp": int(expires.timestamp()),
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
     }
     token = jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
     return token, expires
@@ -60,4 +73,13 @@ def create_access_token(*, user_id: str, role: str, session_id: str) -> tuple[st
 
 def decode_access_token(token: str) -> dict[str, object]:
     settings = get_settings()
-    return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    # algorithms is pinned (no "none", no algorithm confusion); issuer and
+    # audience are validated so tokens minted for another context are
+    # rejected. Missing iss/aud claims fail validation.
+    return jwt.decode(
+        token,
+        settings.jwt_secret,
+        algorithms=[settings.jwt_algorithm],
+        issuer=JWT_ISSUER,
+        audience=JWT_AUDIENCE,
+    )

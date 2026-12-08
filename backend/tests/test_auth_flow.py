@@ -290,3 +290,136 @@ async def test_refresh_rejected_when_session_revoked(
         assert all(f.revoked_at is None for f in families), (
             "session revocation must not be confused with family revocation"
         )
+
+
+async def test_login_unknown_user_same_error_shape(client, seed_users):
+    unknown = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "ghost@example.org", "password": "WrongPassw0rd!"},
+        headers={"Origin": TEST_ORIGIN},
+    )
+    wrong_password = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@example.org", "password": "WrongPassw0rd!"},
+        headers={"Origin": TEST_ORIGIN},
+    )
+    assert unknown.status_code == wrong_password.status_code == 401
+    assert unknown.json() == wrong_password.json()
+
+
+async def test_login_unknown_user_runs_dummy_argon2_verify(
+    client, seed_users, monkeypatch
+):
+    import app.api.v1.auth as auth_module
+    from app.core.security import DUMMY_PASSWORD_HASH
+
+    calls: list[tuple[str, str]] = []
+    real = auth_module.verify_password
+
+    def spy(password: str, password_hash: str) -> bool:
+        calls.append((password, password_hash))
+        return real(password, password_hash)
+
+    monkeypatch.setattr(auth_module, "verify_password", spy)
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "ghost@example.org", "password": "WrongPassw0rd!"},
+        headers={"Origin": TEST_ORIGIN},
+    )
+    assert response.status_code == 401
+    assert len(calls) == 1
+    assert calls[0][1] == DUMMY_PASSWORD_HASH
+
+
+async def test_login_timing_unknown_vs_wrong_password(
+    client, seed_users, fake_rate_limit_redis, monkeypatch
+):
+    import time
+
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "login_rate_limit_ip", 10_000)
+    monkeypatch.setattr(settings, "login_rate_limit_user", 10_000)
+
+    async def median_latency(email: str, samples: int = 25) -> float:
+        durations = []
+        for _ in range(samples):
+            start = time.perf_counter()
+            await client.post(
+                "/api/v1/auth/login",
+                json={"email": email, "password": "WrongPassw0rd!"},
+                headers={"Origin": TEST_ORIGIN},
+            )
+            durations.append(time.perf_counter() - start)
+        durations.sort()
+        return durations[len(durations) // 2]
+
+    unknown = await median_latency("ghost@example.org")
+    wrong_password = await median_latency("admin@example.org")
+
+    # Statistical mitigation check, not a proof of constant time: the
+    # unknown-account path must carry the same dominant Argon2id cost as the
+    # wrong-password path (generous tolerance to avoid flaky failures).
+    assert unknown >= 0.4 * wrong_password
+
+
+async def test_successful_logins_do_not_consume_account_counter(
+    client, seed_users, fake_rate_limit_redis, monkeypatch
+):
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "login_rate_limit_ip", 100)
+    monkeypatch.setattr(settings, "login_rate_limit_user", 3)
+
+    for _ in range(3):
+        response = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "admin@example.org", "password": "AdminPassw0rd!"},
+            headers={"Origin": TEST_ORIGIN},
+        )
+        assert response.status_code == 200
+
+    user_keys = [k for k in fake_rate_limit_redis.counters if k.startswith("login:user:")]
+    assert user_keys == []
+
+
+async def test_case_variant_emails_share_failure_counter(client, seed_users):
+    for _ in range(5):
+        response = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "Admin@Example.ORG", "password": "WrongPass!"},
+            headers={"Origin": TEST_ORIGIN},
+        )
+        assert response.status_code == 401
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@example.org", "password": "AdminPassw0rd!"},
+        headers={"Origin": TEST_ORIGIN},
+    )
+    assert response.status_code == 429
+
+
+async def test_login_failure_logs_no_secrets(client, seed_users, caplog):
+    import logging
+
+    with caplog.at_level(logging.DEBUG):
+        response = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "admin@example.org", "password": "AdminPassw0rd!"},
+            headers={"Origin": TEST_ORIGIN},
+        )
+        assert response.status_code == 200
+        token = response.json()["access_token"]
+        response = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "admin@example.org", "password": "WrongPassw0rd!"},
+            headers={"Origin": TEST_ORIGIN},
+        )
+        assert response.status_code == 401
+
+    text = " ".join(str(record.getMessage()) for record in caplog.records)
+    assert "AdminPassw0rd!" not in text
+    assert "WrongPassw0rd!" not in text
+    assert token not in text

@@ -41,6 +41,9 @@ class FakeRedis:
     async def expire(self, key: str, ttl: int) -> None:
         self.ttls[key] = ttl
 
+    async def get(self, key: str) -> int | None:
+        return self.counters.get(key)
+
     async def eval(self, script: str, numkeys: int, key: str, ttl: int) -> int:
         """Mirror the atomic INCR + TTL-repair rate-limit script."""
         if self.fail_on_incr:
