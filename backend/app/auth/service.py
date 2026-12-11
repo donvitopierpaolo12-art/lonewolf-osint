@@ -102,12 +102,11 @@ async def create_login_session(
         )
     )
     user.last_login_at = now
-    await db.commit()
-
     await record_audit(
         db, user_id=user.id, action="auth.login", resource_type="session",
         resource_id=str(session.id), request=request,
     )
+    await db.commit()
 
     csrf_token = await issue_csrf_token(db, session)
     set_refresh_cookie(response, refresh_token)
@@ -186,12 +185,11 @@ async def rotate_refresh_token(
     if not user.is_active:
         raise AuthError("Account disabled.")
 
-    await db.commit()
-
     await record_audit(
         db, user_id=user.id, action="auth.refresh", resource_type="session",
         resource_id=str(session.id), request=request,
     )
+    await db.commit()
 
     csrf_token = await issue_csrf_token(db, session)
     set_refresh_cookie(response, new_refresh)
@@ -228,12 +226,12 @@ async def _revoke_family(
         await db.execute(
             update(Session).where(Session.id.in_(session_ids)).values(revoked_at=now)
         )
-    await db.commit()
     await record_audit(
         db, action=f"auth.{reason}", resource_type="refresh_token_family",
         resource_id=str(family_id), request=request,
         detail={"revoked_sessions": [str(s) for s in session_ids]},
     )
+    await db.commit()
 
 
 async def revoke_session(db: AsyncSession, *, session_id: uuid.UUID, request: Request) -> None:
@@ -245,11 +243,11 @@ async def revoke_session(db: AsyncSession, *, session_id: uuid.UUID, request: Re
     if session is None:
         return
     session.revoked_at = now
-    await db.commit()
     await record_audit(
         db, user_id=session.user_id, action="auth.logout", resource_type="session",
         resource_id=str(session_id), request=request,
     )
+    await db.commit()
 
 
 async def revoke_all_user_sessions(
@@ -271,11 +269,11 @@ async def revoke_all_user_sessions(
             .where(RefreshTokenFamily.id.in_(family_ids), RefreshTokenFamily.revoked_at.is_(None))
             .values(revoked_at=now)
         )
-    await db.commit()
     await record_audit(
         db, user_id=user_id, action="auth.logout_all", resource_type="user",
         resource_id=str(user_id), request=request, detail={"sessions": len(sessions)},
     )
+    await db.commit()
     return len(sessions)
 
 

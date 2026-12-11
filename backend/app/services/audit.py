@@ -18,6 +18,13 @@ async def record_audit(
     resource_id: str | None = None,
     detail: dict[str, Any] | None = None,
 ) -> None:
+    """Queue an audit log entry inside the caller's transaction.
+
+    This function never commits: the caller owns the transaction and must
+    commit, so the audited operation and its audit entry are atomic. If
+    recording the audit fails, the caller must let the transaction roll back
+    rather than commit a partial operation.
+    """
     ip = request.client.host if request and request.client else None
     db.add(
         AuditLog(
@@ -30,4 +37,3 @@ async def record_audit(
             created_at=datetime.now(UTC),
         )
     )
-    await db.commit()

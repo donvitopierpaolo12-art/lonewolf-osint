@@ -44,11 +44,11 @@ async def create_investigation(
     db.add(inv)
     await db.flush()
     db.add(InvestigationMember(investigation_id=inv.id, user_id=user.id, role=user.role))
-    await db.commit()
     await record_audit(
         db, user_id=user.id, action="investigations.create", resource_type="investigation",
         resource_id=str(inv.id),
     )
+    await db.commit()
     return _out(inv)
 
 
@@ -83,9 +83,9 @@ async def update_investigation(
         inv.status = InvestigationStatus(data.pop("status"))
     for field, value in data.items():
         setattr(inv, field, value)
-    await db.commit()
     await record_audit(
         db, user_id=current[0].id, action="investigations.update", resource_type="investigation",
         resource_id=str(inv.id),
     )
+    await db.commit()
     return _out(inv)

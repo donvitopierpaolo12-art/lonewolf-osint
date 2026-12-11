@@ -28,12 +28,12 @@ async def create_user(
         role=UserRole(payload.role),
     )
     db.add(user)
-    await db.commit()
-    await db.refresh(user)
+    await db.flush()
     await record_audit(
         db, user_id=user_obj.id, action="users.create", resource_type="user",
         resource_id=str(user.id), detail={"role": user.role.value},
     )
+    await db.commit()
     return UserOut(
         id=str(user.id), email=user.email, role=user.role.value, is_active=user.is_active
     )
@@ -63,13 +63,11 @@ async def deactivate_user(user_id: str, admin: AdminUser, db: DbSession) -> Simp
     if user is None:
         raise NotFoundError("User not found.")
     user.is_active = False
-    await db.commit()
     await db.execute(
         update(Session).where(Session.user_id == user.id, Session.revoked_at.is_(None)).values(
             revoked_at=__import__("datetime").datetime.now(__import__("datetime").UTC)
         )
     )
-    await db.commit()
     await record_audit(
         db,
         user_id=admin_obj.id,
@@ -77,4 +75,5 @@ async def deactivate_user(user_id: str, admin: AdminUser, db: DbSession) -> Simp
         resource_type="user",
         resource_id=user_id,
     )
+    await db.commit()
     return SimpleOut(ok=True)
