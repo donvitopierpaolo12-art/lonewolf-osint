@@ -22,6 +22,7 @@ from app.osint.contract import (
     Provenance,
     classify_status,
 )
+from app.osint.egress import SafeEgressTransport
 from app.osint.ssrf import validate_url
 
 META = ConnectorMeta(
@@ -66,15 +67,20 @@ async def search(
         raise ConnectorError("INVALID_INPUT", "Invalid query")
     url = (
         "https://customsearch.googleapis.com/customsearch/v1"
-        f"?key={settings.google_api_key}&cx={settings.google_cse_id}"
+        f"?cx={settings.google_cse_id}"
         f"&q={quote_plus(query)}&num={min(max(num, 1), 10)}&start={max(start, 1)}"
     )
     validate_url(url, META.allowed_hosts)
+    request_headers = {"x-goog-api-key": settings.google_api_key}
 
     own = client is None
-    c = client or httpx.AsyncClient(follow_redirects=False, timeout=META.timeout_s)
+    c = client or httpx.AsyncClient(
+        follow_redirects=False,
+        timeout=META.timeout_s,
+        transport=SafeEgressTransport(META.allowed_hosts),
+    )
     try:
-        resp = await c.get(url)
+        resp = await c.get(url, headers=request_headers)
         if resp.status_code != 200:
             raise ConnectorError(
                 classify_status(resp.status_code),

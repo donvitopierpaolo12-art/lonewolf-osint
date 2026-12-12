@@ -22,6 +22,7 @@ from app.osint.contract import (
     Provenance,
     classify_status,
 )
+from app.osint.egress import SafeEgressTransport
 from app.osint.ssrf import validate_url
 
 META = ConnectorMeta(
@@ -67,7 +68,11 @@ async def _get(
     if settings.github_token:
         headers["Authorization"] = f"Bearer {settings.github_token}"
     own = client is None
-    c = client or httpx.AsyncClient(follow_redirects=False, timeout=META.timeout_s)
+    c = client or httpx.AsyncClient(
+        follow_redirects=False,
+        timeout=META.timeout_s,
+        transport=SafeEgressTransport(META.allowed_hosts),
+    )
     try:
         resp = await c.get(url, headers=headers)
         if resp.status_code != 200:
