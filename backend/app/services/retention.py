@@ -59,7 +59,11 @@ async def purge_expired_auth_records(
 
     sessions_deleted = await _bounded_delete(
         Session,
-        ((Session.revoked_at < cutoff) | (Session.absolute_expires_at < cutoff))
+        (
+            (Session.revoked_at < cutoff)
+            | (Session.absolute_expires_at < cutoff)
+            | (Session.idle_expires_at < cutoff)
+        )
         & ~Session.id.in_(select(RefreshToken.session_id)),
     )
 
