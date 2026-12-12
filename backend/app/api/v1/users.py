@@ -1,9 +1,14 @@
+import uuid
+from datetime import UTC, datetime
+from typing import Any, cast
+
 from fastapi import APIRouter
-from sqlalchemy import select
+from sqlalchemy import CursorResult, select, update
 
 from app.auth.dependencies import AdminUser, DbSession
+from app.core.errors import NotFoundError
 from app.core.security import hash_password
-from app.models import User, UserRole
+from app.models import RefreshTokenFamily, Session, User, UserRole
 from app.schemas.auth import SimpleOut, UserCreateIn, UserOut
 from app.services.audit import record_audit
 
@@ -50,23 +55,26 @@ async def list_users(admin: AdminUser, db: DbSession) -> list[UserOut]:
 
 @router.patch("/{user_id}/deactivate", response_model=SimpleOut)
 async def deactivate_user(user_id: str, admin: AdminUser, db: DbSession) -> SimpleOut:
-    import uuid as _uuid
-
-    from sqlalchemy import update
-
-    from app.core.errors import NotFoundError
-    from app.models import Session
-
     admin_obj, _session = admin
-    result = await db.execute(select(User).where(User.id == _uuid.UUID(user_id)))
+    result = await db.execute(select(User).where(User.id == uuid.UUID(user_id)))
     user = result.scalar_one_or_none()
     if user is None:
         raise NotFoundError("User not found.")
+    now = datetime.now(UTC)
     user.is_active = False
     await db.execute(
         update(Session).where(Session.user_id == user.id, Session.revoked_at.is_(None)).values(
-            revoked_at=__import__("datetime").datetime.now(__import__("datetime").UTC)
+            revoked_at=now
         )
+    )
+    family_result = cast(
+        "CursorResult[Any]",
+        await db.execute(
+            update(RefreshTokenFamily)
+            .where(RefreshTokenFamily.user_id == user.id, RefreshTokenFamily.revoked_at.is_(None))
+            .values(revoked_at=now)
+            .execution_options(synchronize_session=False)
+        ),
     )
     await record_audit(
         db,
@@ -74,6 +82,7 @@ async def deactivate_user(user_id: str, admin: AdminUser, db: DbSession) -> Simp
         action="users.deactivate",
         resource_type="user",
         resource_id=user_id,
+        detail={"revoked_families": family_result.rowcount},
     )
     await db.commit()
     return SimpleOut(ok=True)

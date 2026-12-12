@@ -146,6 +146,15 @@ async def rotate_refresh_token(
     if token_row.revoked_at is not None or token_exp <= now:
         raise AuthError("Refresh token expired or revoked.")
 
+    family_result = await db.execute(
+        select(RefreshTokenFamily)
+        .where(RefreshTokenFamily.id == token_row.token_family_id)
+        .with_for_update()
+    )
+    family = family_result.scalar_one()
+    if family.revoked_at is not None:
+        raise AuthError("Refresh token family revoked.")
+
     if token_row.used_at is not None:
         await _revoke_family(db, token_row.token_family_id, reason="refresh_reuse", request=request)
         raise AuthError("Refresh token reuse detected. Session family revoked.")
