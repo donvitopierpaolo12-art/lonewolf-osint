@@ -6,9 +6,10 @@ cancelled) can be replayed, and the ARQ deduplication key is the job id.
 """
 
 import uuid
+from typing import Any, cast
 
 from fastapi import APIRouter
-from sqlalchemy import func, select, update
+from sqlalchemy import CursorResult, func, select, update
 
 from app.auth.dependencies import AdminUser, DbSession
 from app.core.errors import ConflictError, NotFoundError
@@ -87,18 +88,24 @@ async def replay_job(job_id: uuid.UUID, admin: AdminUser, db: DbSession) -> JobO
         raise NotFoundError("Job not found.")
     if job.status not in (JobStatus.dead, JobStatus.error, JobStatus.cancelled):
         raise ConflictError(f"Job in status {job.status.value} cannot be replayed.")
-    await db.execute(
-        update(Job)
-        .where(Job.id == job.id, Job.status == job.status)
-        .values(
-            status=JobStatus.queued,
-            lease_token=None,
-            lease_expires_at=None,
-            finished_at=None,
-            error=None,
-            error_class=None,
-        )
+    result = cast(
+        "CursorResult[Any]",
+        await db.execute(
+            update(Job)
+            .where(Job.id == job.id, Job.status == job.status)
+            .values(
+                status=JobStatus.queued,
+                lease_token=None,
+                lease_expires_at=None,
+                finished_at=None,
+                error=None,
+                error_class=None,
+            )
+        ),
     )
+    if result.rowcount != 1:
+        await db.rollback()
+        raise ConflictError("Job state changed; replay rejected.")
     await record_audit(
         db,
         user_id=admin_obj.id,
