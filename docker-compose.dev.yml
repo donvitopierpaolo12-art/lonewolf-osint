@@ -1,0 +1,9 @@
+# Explicit development-only overlay: exposes the backend on the host
+# loopback for direct API access (Swagger, local scripts). Never published
+# on all interfaces; the production entrypoint is the frontend Nginx proxy.
+#
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+services:
+  backend:
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
