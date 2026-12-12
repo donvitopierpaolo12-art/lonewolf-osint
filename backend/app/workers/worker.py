@@ -142,9 +142,29 @@ async def reconcile_jobs(ctx: dict) -> int:
     return actions
 
 
+async def purge_auth_records(ctx: dict) -> dict[str, int]:
+    """Hourly retention sweep (A5-04-04): delete unusable auth records past
+    the configured retention window.
+
+    Asynchronous by design (never runs on an authentication path), bounded
+    by auth_retention_batch_size, idempotent, and safe to retry: every batch
+    only touches records that are expired or revoked and older than the
+    configured retention window. audit_logs are never touched here.
+    """
+    from app.services.retention import purge_expired_auth_records
+
+    async with ctx["db_sessionmaker"]() as db:
+        return await purge_expired_auth_records(db)
+
+
 class WorkerSettings:
-    functions = [run_job, reconcile_jobs]
-    cron_jobs = [cron(reconcile_jobs, second={0}, unique=True)]
+    functions = [run_job, reconcile_jobs, purge_auth_records]
+    cron_jobs = [
+        cron(reconcile_jobs, second={0}, unique=True),
+        # A5-04-04: hourly, bounded, idempotent retention purge. Failures are
+        # retried by ARQ (max_retries) and the purge is safe to re-run.
+        cron(purge_auth_records, minute={0}, unique=True),
+    ]
     on_startup = startup
     on_shutdown = shutdown
     job_timeout = 600

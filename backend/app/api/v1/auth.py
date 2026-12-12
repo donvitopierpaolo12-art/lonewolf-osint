@@ -1,10 +1,16 @@
+import logging
+
 from fastapi import APIRouter, Request, Response
 from sqlalchemy import select
 
 from app.auth import service as auth_service
 from app.auth.dependencies import CurrentUser, DbSession
 from app.auth.origin import validate_origin
-from app.auth.ratelimit import check_login_rate_limit, record_failed_login
+from app.auth.ratelimit import (
+    LoginRateLimitedError,
+    check_login_rate_limit,
+    record_failed_login,
+)
 from app.core.config import get_settings
 from app.core.errors import AuthError
 from app.core.security import (
@@ -15,6 +21,9 @@ from app.core.security import (
 )
 from app.models import User
 from app.schemas.auth import AccessOut, LoginIn, MeOut, SimpleOut
+from app.services.audit import record_audit
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -27,7 +36,31 @@ async def login(
     db: DbSession,
 ) -> AccessOut:
     validate_origin(request)
-    await check_login_rate_limit(request, payload.email)
+    try:
+        await check_login_rate_limit(request, payload.email)
+    except LoginRateLimitedError as exc:
+        # Forensic trace (A5-04-03): persist one audit event only for the
+        # first block of a rate-limit window. Repeated 429s are not written
+        # one-by-one, so an attacker cannot amplify database writes. No
+        # credential, email or token is ever stored; the IP follows the
+        # existing audit convention. An audit failure must never mask the 429.
+        if exc.first_block:
+            try:
+                settings = get_settings()
+                await record_audit(
+                    db,
+                    action="auth.login_blocked",
+                    resource_type="login",
+                    detail={
+                        "reason": "rate_limited",
+                        "window_s": settings.login_rate_limit_ip_window_s,
+                    },
+                    request=request,
+                )
+                await db.commit()
+            except Exception:
+                logger.warning("Could not persist auth.login_blocked audit event.")
+        raise
     result = await db.execute(select(User).where(User.email == payload.email))
     user = result.scalar_one_or_none()
     if user is None:

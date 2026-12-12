@@ -15,6 +15,25 @@ logger = logging.getLogger(__name__)
 
 UNAVAILABLE_MESSAGE = "Login temporarily unavailable. Try again later."
 
+
+class LoginRateLimitedError(AppError):
+    """Raised when the login rate limit blocks the attempt (HTTP 429).
+
+    Carries the observed counter values so the caller can distinguish the
+    first block of a window (worth a single persistent audit event) from
+    the repeated blocks that follow (which must not be written one-by-one,
+    to avoid database-write amplification).
+    """
+
+    status_code = 429
+    code = "rate_limited"
+
+    def __init__(self, ip_count: int, user_count: int, first_block: bool) -> None:
+        super().__init__("Too many login attempts. Try again later.", status_code=429)
+        self.ip_count = ip_count
+        self.user_count = user_count
+        self.first_block = first_block
+
 # Atomic INCR + EXPIRE repair: the counter is incremented and, whenever the
 # key is observed without a TTL (fresh key or a key left permanent by an
 # earlier partial failure), the expiry is set in the same atomic script so
@@ -93,7 +112,10 @@ async def check_login_rate_limit(
         raise AppError(UNAVAILABLE_MESSAGE, status_code=503) from None
 
     if ip_count > settings.login_rate_limit_ip or user_count >= settings.login_rate_limit_user:
-        raise AppError("Too many login attempts. Try again later.", status_code=429)
+        first_block = ip_count == settings.login_rate_limit_ip + 1 or (
+            user_count == settings.login_rate_limit_user
+        )
+        raise LoginRateLimitedError(ip_count, user_count, first_block)
 
 
 async def record_failed_login(username: str, redis: Any | None = None) -> None:

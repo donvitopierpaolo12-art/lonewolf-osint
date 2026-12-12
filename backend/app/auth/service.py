@@ -156,7 +156,13 @@ async def rotate_refresh_token(
         raise AuthError("Refresh token family revoked.")
 
     if token_row.used_at is not None:
-        await _revoke_family(db, token_row.token_family_id, reason="refresh_reuse", request=request)
+        await _revoke_family(
+            db,
+            token_row.token_family_id,
+            reason="refresh_reuse",
+            request=request,
+            user_id=family.user_id,
+        )
         raise AuthError("Refresh token reuse detected. Session family revoked.")
 
     session_result = await db.execute(
@@ -219,7 +225,12 @@ async def rotate_refresh_token(
 
 
 async def _revoke_family(
-    db: AsyncSession, family_id: uuid.UUID, *, reason: str, request: Request
+    db: AsyncSession,
+    family_id: uuid.UUID,
+    *,
+    reason: str,
+    request: Request,
+    user_id: uuid.UUID | None = None,
 ) -> None:
     now = utcnow()
     await db.execute(
@@ -236,14 +247,26 @@ async def _revoke_family(
             update(Session).where(Session.id.in_(session_ids)).values(revoked_at=now)
         )
     await record_audit(
-        db, action=f"auth.{reason}", resource_type="refresh_token_family",
-        resource_id=str(family_id), request=request,
+        db,
+        action=f"auth.{reason}",
+        resource_type="refresh_token_family",
+        resource_id=str(family_id),
+        user_id=user_id,
+        request=request,
         detail={"revoked_sessions": [str(s) for s in session_ids]},
     )
     await db.commit()
 
 
 async def revoke_session(db: AsyncSession, *, session_id: uuid.UUID, request: Request) -> None:
+    """Revoke the current session and its refresh-token family.
+
+    The token family is 1:1 with the session (one family per login, reused
+    by every rotation), so revoking it after the session revocation closes
+    the A5-04-01 gap: no refresh-token rows of the logged-out session stay
+    unrevoked in the database. Lock order stays compliant with the global
+    Token → Family → Session order (Family is acquired before Session).
+    """
     now = utcnow()
     result = await db.execute(
         select(Session).where(Session.id == session_id, Session.revoked_at.is_(None))
@@ -251,10 +274,19 @@ async def revoke_session(db: AsyncSession, *, session_id: uuid.UUID, request: Re
     session = result.scalar_one_or_none()
     if session is None:
         return
+    await db.execute(
+        update(RefreshTokenFamily)
+        .where(
+            RefreshTokenFamily.id == session.token_family_id,
+            RefreshTokenFamily.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+    )
     session.revoked_at = now
     await record_audit(
         db, user_id=session.user_id, action="auth.logout", resource_type="session",
         resource_id=str(session_id), request=request,
+        detail={"revoked_family_id": str(session.token_family_id)},
     )
     await db.commit()
 

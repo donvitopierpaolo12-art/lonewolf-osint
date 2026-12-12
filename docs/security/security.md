@@ -19,6 +19,24 @@ design reviews.
   audit event `auth.refresh_reuse`).
 - `refresh_tokens` history retains `issued_at/expires_at/used_at/revoked_at/
   replaced_by_token_id` for reuse forensics.
+- `/auth/refresh` is intentionally not rate-limited: refresh tokens are
+  256-bit CSPRNG opaque values, only SHA-256 hashes are stored, and every
+  failed lookup is already a terminal event (unknown token → 401; reuse →
+  family revocation). Online guessing is computationally infeasible, so a
+  rate limit would add an availability risk without reducing a realistic
+  attack surface.
+
+## Logout
+
+- `logout` revokes the current session **and its refresh-token family**
+  (1:1 relationship: one family per login); revocation is transactional and
+  the lock order stays Family → Session, consistent with the global
+  `Token → Family → Session` ordering.
+- `logout-all` revokes every non-revoked session of the user as observed at
+  statement time (snapshot semantics): sessions created concurrently after
+  the `UPDATE … WHERE user_id = … AND revoked_at IS NULL` statement is
+  evaluated are not included; their credentials remain fully subject to the
+  per-request session check and any later deactivation.
 
 ## CSRF
 
@@ -34,8 +52,23 @@ design reviews.
 
 - `lw_refresh`: HttpOnly, SameSite=Lax, Path=/api/v1/auth, Secure per
   `LONEWOLF_COOKIE_SECURE`.
-- `lw_csrf`: readable, Path=/ (so the SPA can recover it after reload),
-  SameSite=Lax.
+- `lw_csrf`: readable (not HttpOnly **by design**: the SPA must be able to
+  recover the token after reload to send it as a header), Path=/,
+  SameSite=Lax. It is a synchronizer token, not a secret carrying
+  credentials; the refresh credential stays in the HttpOnly `lw_refresh`
+  cookie.
+
+## Retention
+
+- An hourly worker job (`purge_auth_records`) deletes, in bounded batches
+  (`auth_retention_batch_size`, default 500) and only after
+  `auth_retention_days` (default 90) past expiration/revocation: expired or
+  revoked refresh tokens, expired or revoked sessions without retained
+  tokens, and revoked token families with no remaining sessions/tokens.
+  Records are deleted only once they are already unusable; cleanup never
+  runs on an authentication path and is idempotent and retryable.
+- **Audit logs are never purged by this job**; their retention is a separate
+  policy requiring explicit Owner approval.
 
 ## Secrets encryption (AES-256-GCM)
 
@@ -65,7 +98,6 @@ design reviews.
 ## Not yet implemented (declared)
 
 - Account recovery flow.
-- Data retention/cancellation jobs (schema ready, scheduler pending).
 - Resumable key-rotation job runner.
 - OSINT connectors and their per-provider rate limiting (later phases; active
   scanning will be disabled by default and require explicit authorization).

@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     session_absolute_days: int = 7
     refresh_token_days: int = 7
 
+    # A5-04-04 retention (proposed operational defaults, Owner-reviewable;
+    # not statutory obligations). Records are purged only after they are
+    # already unusable (expired or revoked) and older than the window.
+    auth_retention_days: int = 90
+    auth_retention_batch_size: int = 500
+
     cookie_secure: bool = False
     # NoDecode: env values are comma-separated strings handled by
     # split_origins, not JSON.

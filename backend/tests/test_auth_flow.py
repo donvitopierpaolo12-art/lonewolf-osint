@@ -423,3 +423,55 @@ async def test_login_failure_logs_no_secrets(client, seed_users, caplog):
     assert "AdminPassw0rd!" not in text
     assert "WrongPassw0rd!" not in text
     assert token not in text
+
+
+async def test_logout_revokes_session_token_family(
+    client, seed_users, db_sessionmaker
+):
+    """A5-04-01 closure: logout revokes the session AND its 1:1 token family,
+    so no refresh-token rows of the logged-out session stay unrevoked."""
+    from sqlalchemy import select
+
+    from app.models import RefreshTokenFamily
+
+    tokens = await login(client, "analyst@example.org", "AnalystPassw0rd!")
+    headers = {
+        "Origin": TEST_ORIGIN,
+        "X-CSRF-Token": tokens["csrf_token"],
+        "Authorization": f"Bearer {tokens['access_token']}",
+    }
+    response = await client.post("/api/v1/auth/logout", headers=headers)
+    assert response.status_code == 200
+
+    async with db_sessionmaker() as db:
+        result = await db.execute(
+            select(RefreshTokenFamily).where(
+                RefreshTokenFamily.user_id == seed_users["analyst"].id
+            )
+        )
+        families = list(result.scalars().all())
+    assert families
+    assert all(f.revoked_at is not None for f in families)
+
+    stale_refresh = await client.post(
+        "/api/v1/auth/refresh",
+        headers={
+            "Origin": TEST_ORIGIN,
+            "X-CSRF-Token": tokens["csrf_token"],
+            "Cookie": f"lw_refresh={tokens['refresh_token']}",
+        },
+    )
+    assert stale_refresh.status_code == 401
+
+
+async def test_logout_idempotent(client, seed_users):
+    tokens = await login(client, "analyst@example.org", "AnalystPassw0rd!")
+    headers = {
+        "Origin": TEST_ORIGIN,
+        "X-CSRF-Token": tokens["csrf_token"],
+        "Authorization": f"Bearer {tokens['access_token']}",
+    }
+    first = await client.post("/api/v1/auth/logout", headers=headers)
+    assert first.status_code == 200
+    second = await client.post("/api/v1/auth/logout", headers=headers)
+    assert second.status_code == 401
