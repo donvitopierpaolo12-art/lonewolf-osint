@@ -14,8 +14,6 @@ from urllib.parse import urlsplit
 
 from app.osint.contract import ConnectorError
 
-_PUBLIC_TIMEOUT_HOSTS: tuple[str, ...] = ()
-
 
 def _is_forbidden(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
