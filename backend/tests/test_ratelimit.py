@@ -91,9 +91,7 @@ async def test_record_failed_login_never_permament_key(fake_rate_limit_redis):
     assert fake_rate_limit_redis.ttls[key] > 0
 
 
-async def test_record_failed_login_error_is_swallowed_and_logged(
-    fake_rate_limit_redis, caplog
-):
+async def test_record_failed_login_error_is_swallowed_and_logged(fake_rate_limit_redis, caplog):
     fake_rate_limit_redis.fail_on_incr = True
     with caplog.at_level(logging.WARNING, logger="app.auth.ratelimit"):
         await record_failed_login("user@example.org")
@@ -160,9 +158,7 @@ async def test_failure_counter_expires_at_window_end(fake_rate_limit_redis):
 async def test_concurrent_failed_logins_count_exactly(fake_rate_limit_redis):
     import asyncio
 
-    await asyncio.gather(
-        *(record_failed_login("user@example.org") for _ in range(10))
-    )
+    await asyncio.gather(*(record_failed_login("user@example.org") for _ in range(10)))
     assert fake_rate_limit_redis.counters[account_key("user@example.org")] == 10
 
 

@@ -45,9 +45,7 @@ async def test_encrypt_limit_enforced(db_sessionmaker, seed_users, monkeypatch):
 
 async def test_nonce_collision_detected(db_sessionmaker, seed_users, monkeypatch):
     monkeypatch.setenv("LONEWOLF_MASTER_KEY_V1", "unit-test-master-key")
-    monkeypatch.setattr(
-        "app.core.crypto.os.urandom", lambda n: b"X" * n, raising=True
-    )
+    monkeypatch.setattr("app.core.crypto.os.urandom", lambda n: b"X" * n, raising=True)
     async with db_sessionmaker() as db:
         db.add(CryptoKeyState(key_version=1, status="active"))
         await db.commit()

@@ -37,9 +37,13 @@ async def test_reconciler_marks_expired_lease_as_stuck(db_sessionmaker, seed_use
 
 def test_redacting_filter_masks_secrets():
     record = logging.LogRecord(
-        name="test", level=logging.INFO, pathname="x", lineno=1,
+        name="test",
+        level=logging.INFO,
+        pathname="x",
+        lineno=1,
         msg="request with authorization: Bearer abc.def and password=hunter2",
-        args=(), exc_info=None,
+        args=(),
+        exc_info=None,
     )
     SecretRedactingFilter().filter(record)
     message = record.getMessage()

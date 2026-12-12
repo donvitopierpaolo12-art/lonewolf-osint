@@ -100,9 +100,7 @@ async def refresh(
 
 
 @router.post("/csrf")
-async def issue_csrf(
-    request: Request, current: CurrentUser, db: DbSession
-) -> dict[str, str]:
+async def issue_csrf(request: Request, current: CurrentUser, db: DbSession) -> dict[str, str]:
     _user, session = current
     validate_origin(request)
     token = await auth_service.issue_csrf_token(db, session)

@@ -103,8 +103,12 @@ async def create_login_session(
     )
     user.last_login_at = now
     await record_audit(
-        db, user_id=user.id, action="auth.login", resource_type="session",
-        resource_id=str(session.id), request=request,
+        db,
+        user_id=user.id,
+        action="auth.login",
+        resource_type="session",
+        resource_id=str(session.id),
+        request=request,
     )
     await db.commit()
 
@@ -134,9 +138,7 @@ async def rotate_refresh_token(
     now = datetime.now(UTC)
 
     row = await db.execute(
-        select(RefreshToken)
-        .where(RefreshToken.token_hash == token_hash)
-        .with_for_update()
+        select(RefreshToken).where(RefreshToken.token_hash == token_hash).with_for_update()
     )
     token_row = row.scalar_one_or_none()
     if token_row is None:
@@ -201,8 +203,12 @@ async def rotate_refresh_token(
         raise AuthError("Account disabled.")
 
     await record_audit(
-        db, user_id=user.id, action="auth.refresh", resource_type="session",
-        resource_id=str(session.id), request=request,
+        db,
+        user_id=user.id,
+        action="auth.refresh",
+        resource_type="session",
+        resource_id=str(session.id),
+        request=request,
     )
     await db.commit()
 
@@ -243,9 +249,7 @@ async def _revoke_family(
     )
     session_ids = [s.id for s in sessions_result.scalars()]
     if session_ids:
-        await db.execute(
-            update(Session).where(Session.id.in_(session_ids)).values(revoked_at=now)
-        )
+        await db.execute(update(Session).where(Session.id.in_(session_ids)).values(revoked_at=now))
     await record_audit(
         db,
         action=f"auth.{reason}",
@@ -284,8 +288,12 @@ async def revoke_session(db: AsyncSession, *, session_id: uuid.UUID, request: Re
     )
     session.revoked_at = now
     await record_audit(
-        db, user_id=session.user_id, action="auth.logout", resource_type="session",
-        resource_id=str(session_id), request=request,
+        db,
+        user_id=session.user_id,
+        action="auth.logout",
+        resource_type="session",
+        resource_id=str(session_id),
+        request=request,
         detail={"revoked_family_id": str(session.token_family_id)},
     )
     await db.commit()
@@ -311,8 +319,13 @@ async def revoke_all_user_sessions(
             update(Session).where(Session.id.in_([s.id for s in sessions])).values(revoked_at=now)
         )
     await record_audit(
-        db, user_id=user_id, action="auth.logout_all", resource_type="user",
-        resource_id=str(user_id), request=request, detail={"sessions": len(sessions)},
+        db,
+        user_id=user_id,
+        action="auth.logout_all",
+        resource_type="user",
+        resource_id=str(user_id),
+        request=request,
+        detail={"sessions": len(sessions)},
     )
     await db.commit()
     return len(sessions)

@@ -88,9 +88,7 @@ async def test_login_via_trusted_proxy_uses_forwarded_ips(
 ):
     import app.auth.clientip as clientip
 
-    settings = get_settings().model_copy(
-        update={"trusted_proxies": ["127.0.0.1", TRUSTED_PROXY]}
-    )
+    settings = get_settings().model_copy(update={"trusted_proxies": ["127.0.0.1", TRUSTED_PROXY]})
     monkeypatch.setattr(clientip, "get_settings", lambda: settings)
 
     first_ip_headers = {

@@ -43,9 +43,7 @@ async def purge_expired_auth_records(
     batch = batch_size or settings.auth_retention_batch_size
 
     async def _bounded_delete(table, condition):  # noqa: ANN001 - internal helper
-        ids = (
-            await db.execute(select(table.id).where(condition).limit(batch))
-        ).scalars().all()
+        ids = (await db.execute(select(table.id).where(condition).limit(batch))).scalars().all()
         if not ids:
             return 0
         result = cast(
@@ -56,8 +54,7 @@ async def purge_expired_auth_records(
 
     tokens_deleted = await _bounded_delete(
         RefreshToken,
-        (RefreshToken.expires_at < cutoff)
-        | (RefreshToken.revoked_at < cutoff),
+        (RefreshToken.expires_at < cutoff) | (RefreshToken.revoked_at < cutoff),
     )
 
     sessions_deleted = await _bounded_delete(

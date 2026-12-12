@@ -1,4 +1,3 @@
-
 import asyncio
 import uuid
 
@@ -93,9 +92,7 @@ async def test_refresh_reuse_revokes_family(client, seed_users, db_sessionmaker)
     assert reuse.status_code == 401
 
     async with db_sessionmaker() as session:
-        families = (
-            await session.execute(select(RefreshTokenFamily))
-        ).scalars().all()
+        families = (await session.execute(select(RefreshTokenFamily))).scalars().all()
         assert len(families) == 1
         assert families[0].reuse_detected_at is not None
         assert families[0].revoked_at is not None
@@ -149,9 +146,7 @@ async def test_logout_revokes_session(client, seed_users, db_sessionmaker):
     assert me_after.status_code == 401
 
 
-async def test_login_access_token_bound_to_created_session(
-    client, seed_users, db_sessionmaker
-):
+async def test_login_access_token_bound_to_created_session(client, seed_users, db_sessionmaker):
     from app.models import Session as SessionModel
 
     tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
@@ -232,9 +227,7 @@ async def _latest_session_id(db_sessionmaker):
         return str(rows[-1].id)
 
 
-async def test_refresh_rejected_when_session_idle_expired(
-    client, seed_users, db_sessionmaker
-):
+async def test_refresh_rejected_when_session_idle_expired(client, seed_users, db_sessionmaker):
     tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
     tokens["session_id"] = await _latest_session_id(db_sessionmaker)
     await _expire_session(db_sessionmaker, tokens, "idle_expires_at")
@@ -248,9 +241,7 @@ async def test_refresh_rejected_when_session_idle_expired(
     assert me.status_code == 401
 
 
-async def test_refresh_rejected_when_session_absolute_expired(
-    client, seed_users, db_sessionmaker
-):
+async def test_refresh_rejected_when_session_absolute_expired(client, seed_users, db_sessionmaker):
     tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
     tokens["session_id"] = await _latest_session_id(db_sessionmaker)
     await _expire_session(db_sessionmaker, tokens, "absolute_expires_at")
@@ -259,9 +250,7 @@ async def test_refresh_rejected_when_session_absolute_expired(
     assert response.status_code == 401
 
 
-async def test_refresh_rejected_when_session_revoked(
-    client, seed_users, db_sessionmaker
-):
+async def test_refresh_rejected_when_session_revoked(client, seed_users, db_sessionmaker):
     tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
     tokens["session_id"] = await _latest_session_id(db_sessionmaker)
 
@@ -284,9 +273,7 @@ async def test_refresh_rejected_when_session_revoked(
     assert response.status_code == 401
 
     async with db_sessionmaker() as db:
-        families = (
-            (await db.execute(select(RefreshTokenFamily))).scalars().all()
-        )
+        families = (await db.execute(select(RefreshTokenFamily))).scalars().all()
         assert all(f.revoked_at is None for f in families), (
             "session revocation must not be confused with family revocation"
         )
@@ -307,9 +294,7 @@ async def test_login_unknown_user_same_error_shape(client, seed_users):
     assert unknown.json() == wrong_password.json()
 
 
-async def test_login_unknown_user_runs_dummy_argon2_verify(
-    client, seed_users, monkeypatch
-):
+async def test_login_unknown_user_runs_dummy_argon2_verify(client, seed_users, monkeypatch):
     import app.api.v1.auth as auth_module
     from app.core.security import DUMMY_PASSWORD_HASH
 
@@ -425,9 +410,7 @@ async def test_login_failure_logs_no_secrets(client, seed_users, caplog):
     assert token not in text
 
 
-async def test_logout_revokes_session_token_family(
-    client, seed_users, db_sessionmaker
-):
+async def test_logout_revokes_session_token_family(client, seed_users, db_sessionmaker):
     """A5-04-01 closure: logout revokes the session AND its 1:1 token family,
     so no refresh-token rows of the logged-out session stay unrevoked."""
     from sqlalchemy import select
@@ -445,9 +428,7 @@ async def test_logout_revokes_session_token_family(
 
     async with db_sessionmaker() as db:
         result = await db.execute(
-            select(RefreshTokenFamily).where(
-                RefreshTokenFamily.user_id == seed_users["analyst"].id
-            )
+            select(RefreshTokenFamily).where(RefreshTokenFamily.user_id == seed_users["analyst"].id)
         )
         families = list(result.scalars().all())
     assert families

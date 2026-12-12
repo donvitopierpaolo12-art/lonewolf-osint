@@ -143,9 +143,7 @@ async def test_reconciler_keeps_queued_job_when_redis_unavailable(db_sessionmake
 
 async def test_create_job_without_enqueue_stays_queued(db_sessionmaker):
     async with db_sessionmaker() as db:
-        job = await create_job(
-            db, tool_id="demo", created_by=None, effect=JobEffect.readonly
-        )
+        job = await create_job(db, tool_id="demo", created_by=None, effect=JobEffect.readonly)
         assert job.status == JobStatus.queued
 
 

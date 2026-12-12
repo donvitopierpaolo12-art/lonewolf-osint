@@ -7,9 +7,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 # Fail closed: only these environments exist. Anything else (empty,
 # whitespace-only, unknown) must refuse to start rather than silently
 # running without production protections.
-ALLOWED_ENVIRONMENTS: Final[frozenset[str]] = frozenset(
-    {"development", "test", "production"}
-)
+ALLOWED_ENVIRONMENTS: Final[frozenset[str]] = frozenset({"development", "test", "production"})
 
 
 class Settings(BaseSettings):
@@ -29,6 +27,18 @@ class Settings(BaseSettings):
     session_idle_hours: int = 12
     session_absolute_days: int = 7
     refresh_token_days: int = 7
+
+    # M2.0 connectors: credentials come only from approved secret
+    # configuration (env); empty means the live integration is BLOCKED.
+    google_api_key: str = ""
+    google_cse_id: str = ""
+    github_token: str = ""
+
+    # M2.2 AI assistant: empty key = deterministic mock provider (live
+    # integration BLOCKED until the Owner configures credentials).
+    ai_api_key: str = ""
+    ai_base_url: str = "https://api.mistral.ai/v1"
+    ai_model: str = "mistral-small-latest"
 
     # A5-04-04 retention (proposed operational defaults, Owner-reviewable;
     # not statutory obligations). Records are purged only after they are
@@ -90,9 +100,7 @@ class Settings(BaseSettings):
     def validate_environment_allowed(cls, v: str) -> str:
         if v not in ALLOWED_ENVIRONMENTS:
             allowed = ", ".join(sorted(ALLOWED_ENVIRONMENTS))
-            raise ValueError(
-                f"LONEWOLF_ENVIRONMENT must be one of: {allowed}"
-            )
+            raise ValueError(f"LONEWOLF_ENVIRONMENT must be one of: {allowed}")
         return v
 
     @model_validator(mode="after")

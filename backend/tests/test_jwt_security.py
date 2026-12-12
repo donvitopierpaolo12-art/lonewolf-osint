@@ -50,9 +50,7 @@ def _encode(
 
 
 def test_valid_token_decodes_with_issuer_and_audience():
-    token, expires = create_access_token(
-        user_id=USER_ID, role="admin", session_id=SESSION_ID
-    )
+    token, expires = create_access_token(user_id=USER_ID, role="admin", session_id=SESSION_ID)
     payload = decode_access_token(token)
     assert payload["sub"] == USER_ID
     assert payload["sid"] == SESSION_ID
@@ -118,24 +116,18 @@ def test_tampered_payload_rejected():
     padded = payload_b64 + "=" * (-len(payload_b64) % 4)
     payload = json.loads(base64.urlsafe_b64decode(padded))
     payload["sub"] = str(uuid.uuid4())
-    forged = (
-        base64.urlsafe_b64encode(json.dumps(payload).encode()).rstrip(b"=").decode()
-    )
+    forged = base64.urlsafe_b64encode(json.dumps(payload).encode()).rstrip(b"=").decode()
     with pytest.raises(pyjwt.InvalidSignatureError):
         decode_access_token(f"{header}.{forged}.{signature}")
 
 
 async def test_expired_token_is_401_on_protected_endpoint(client, seed_users):
     token = _encode(_base_claims(exp=int(time.time()) - 10))
-    response = await client.get(
-        "/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}
-    )
+    response = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 401
 
 
 async def test_wrongly_signed_token_is_401_on_protected_endpoint(client, seed_users):
     token = _encode(key="another-secret-0123456789abcdef0123456789abcdef")
-    response = await client.get(
-        "/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}
-    )
+    response = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 401

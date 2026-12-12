@@ -12,9 +12,7 @@ def make_request(headers: dict[str, str]) -> Request:
         "type": "http",
         "method": "POST",
         "path": "/api/v1/auth/login",
-        "headers": [
-            (key.lower().encode(), value.encode()) for key, value in headers.items()
-        ],
+        "headers": [(key.lower().encode(), value.encode()) for key, value in headers.items()],
         "query_string": b"",
     }
     return Request(scope)

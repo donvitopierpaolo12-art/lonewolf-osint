@@ -39,19 +39,22 @@ async def test_caller_commit_persists_operation_and_audit(db_sessionmaker):
         session.add(user)
         await session.flush()
         await record_audit(
-            session, user_id=user.id, action="audit.caller_commit",
-            resource_type="user", resource_id=str(user.id),
+            session,
+            user_id=user.id,
+            action="audit.caller_commit",
+            resource_type="user",
+            resource_id=str(user.id),
         )
         await session.commit()
 
     async with db_sessionmaker() as observer:
-        audit = (await observer.execute(
-            select(AuditLog).where(AuditLog.action == "audit.caller_commit")
-        )).scalar_one()
+        audit = (
+            await observer.execute(select(AuditLog).where(AuditLog.action == "audit.caller_commit"))
+        ).scalar_one()
         assert audit.resource_id == str(user.id)
-        stored = (await observer.execute(
-            select(User).where(User.email == "commit-audit@example.org")
-        )).scalar_one()
+        stored = (
+            await observer.execute(select(User).where(User.email == "commit-audit@example.org"))
+        ).scalar_one()
         assert stored.id == user.id
 
 
@@ -61,18 +64,29 @@ async def test_rollback_discards_operation_and_audit(db_sessionmaker):
         session.add(user)
         await session.flush()
         await record_audit(
-            session, user_id=user.id, action="audit.rollback_test",
-            resource_type="user", resource_id=str(user.id),
+            session,
+            user_id=user.id,
+            action="audit.rollback_test",
+            resource_type="user",
+            resource_id=str(user.id),
         )
         await session.rollback()
 
     async with db_sessionmaker() as observer:
-        users = (await observer.execute(
-            select(User).where(User.email == "rollback-audit@example.org")
-        )).scalars().all()
-        audits = (await observer.execute(
-            select(AuditLog).where(AuditLog.action == "audit.rollback_test")
-        )).scalars().all()
+        users = (
+            (await observer.execute(select(User).where(User.email == "rollback-audit@example.org")))
+            .scalars()
+            .all()
+        )
+        audits = (
+            (
+                await observer.execute(
+                    select(AuditLog).where(AuditLog.action == "audit.rollback_test")
+                )
+            )
+            .scalars()
+            .all()
+        )
         assert users == [] and audits == []
 
 
@@ -91,12 +105,16 @@ async def test_audit_failure_aborts_user_creation(client, seed_users, db_session
         )
 
     async with db_sessionmaker() as observer:
-        users = (await observer.execute(
-            select(User).where(User.email == "ghost@example.org")
-        )).scalars().all()
-        audits = (await observer.execute(
-            select(AuditLog).where(AuditLog.action == "users.create")
-        )).scalars().all()
+        users = (
+            (await observer.execute(select(User).where(User.email == "ghost@example.org")))
+            .scalars()
+            .all()
+        )
+        audits = (
+            (await observer.execute(select(AuditLog).where(AuditLog.action == "users.create")))
+            .scalars()
+            .all()
+        )
         assert users == [], "user persisted without its audit entry"
         assert audits == []
 
@@ -105,13 +123,17 @@ async def test_login_audit_same_transaction(client, seed_users, db_sessionmaker)
     await login(client, "analyst@example.org", "AnalystPassw0rd!")
 
     async with db_sessionmaker() as observer:
-        audits = (await observer.execute(
-            select(AuditLog).where(AuditLog.action == "auth.login")
-        )).scalars().all()
+        audits = (
+            (await observer.execute(select(AuditLog).where(AuditLog.action == "auth.login")))
+            .scalars()
+            .all()
+        )
         assert len(audits) == 1
-        session_row = (await observer.execute(
-            select(Session).where(Session.id == uuid.UUID(audits[0].resource_id))
-        )).scalar_one_or_none()
+        session_row = (
+            await observer.execute(
+                select(Session).where(Session.id == uuid.UUID(audits[0].resource_id))
+            )
+        ).scalar_one_or_none()
         assert session_row is not None and session_row.revoked_at is None
 
 
@@ -148,12 +170,14 @@ async def test_logout_audit_same_transaction(client, seed_users, db_sessionmaker
     assert response.status_code == 200
 
     async with db_sessionmaker() as observer:
-        audit = (await observer.execute(
-            select(AuditLog).where(AuditLog.action == "auth.logout")
-        )).scalar_one()
-        session_row = (await observer.execute(
-            select(Session).where(Session.id == uuid.UUID(audit.resource_id))
-        )).scalar_one()
+        audit = (
+            await observer.execute(select(AuditLog).where(AuditLog.action == "auth.logout"))
+        ).scalar_one()
+        session_row = (
+            await observer.execute(
+                select(Session).where(Session.id == uuid.UUID(audit.resource_id))
+            )
+        ).scalar_one()
         assert session_row.revoked_at is not None
 
 
@@ -168,13 +192,13 @@ async def test_user_creation_audit_atomic(client, seed_users, db_sessionmaker):
     user_id = response.json()["id"]
 
     async with db_sessionmaker() as observer:
-        audit = (await observer.execute(
-            select(AuditLog).where(AuditLog.action == "users.create")
-        )).scalar_one()
+        audit = (
+            await observer.execute(select(AuditLog).where(AuditLog.action == "users.create"))
+        ).scalar_one()
         assert audit.resource_id == user_id
-        user = (await observer.execute(
-            select(User).where(User.id == uuid.UUID(user_id))
-        )).scalar_one()
+        user = (
+            await observer.execute(select(User).where(User.id == uuid.UUID(user_id)))
+        ).scalar_one()
         assert user.email == "atomic@example.org"
 
 
@@ -189,11 +213,15 @@ async def test_investigation_creation_audit_atomic(client, seed_users, db_sessio
     inv_id = response.json()["id"]
 
     async with db_sessionmaker() as observer:
-        audit = (await observer.execute(
-            select(AuditLog).where(AuditLog.action == "investigations.create")
-        )).scalar_one()
+        audit = (
+            await observer.execute(
+                select(AuditLog).where(AuditLog.action == "investigations.create")
+            )
+        ).scalar_one()
         assert audit.resource_id == inv_id
-        inv = (await observer.execute(
-            select(Investigation).where(Investigation.id == uuid.UUID(inv_id))
-        )).scalar_one()
+        inv = (
+            await observer.execute(
+                select(Investigation).where(Investigation.id == uuid.UUID(inv_id))
+            )
+        ).scalar_one()
         assert inv.title == "A2 atomicity"

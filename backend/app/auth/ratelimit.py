@@ -34,6 +34,7 @@ class LoginRateLimitedError(AppError):
         self.user_count = user_count
         self.first_block = first_block
 
+
 # Atomic INCR + EXPIRE repair: the counter is incremented and, whenever the
 # key is observed without a TTL (fresh key or a key left permanent by an
 # earlier partial failure), the expiry is set in the same atomic script so
@@ -65,9 +66,7 @@ def account_key(username: str) -> str:
     return f"login:user:{digest}"
 
 
-async def check_login_rate_limit(
-    request: Request, username: str, redis: Any | None = None
-) -> None:
+async def check_login_rate_limit(request: Request, username: str, redis: Any | None = None) -> None:
     """Fixed-window login rate limiting, per IP and per account.
 
     The IP counter is incremented for every attempt (successful logins

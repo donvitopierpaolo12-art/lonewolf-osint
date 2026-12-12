@@ -79,9 +79,7 @@ def test_production_account_key_always_uses_hmac(monkeypatch):
     settings = Settings(**production_kwargs(), redis_key_hmac_secret=secret)
     monkeypatch.setattr("app.auth.ratelimit.get_settings", lambda: settings)
     key = account_key("user@example.com")
-    expected = hmac.new(
-        secret.encode(), b"user@example.com", hashlib.sha256
-    ).hexdigest()
+    expected = hmac.new(secret.encode(), b"user@example.com", hashlib.sha256).hexdigest()
     assert key == f"login:user:{expected}"
     assert key != f"login:user:{hashlib.sha256(b'user@example.com').hexdigest()}"
 
@@ -101,7 +99,9 @@ PRODUCTION_VARIANTS = [
 def test_production_variants_normalized():
     for variant in PRODUCTION_VARIANTS:
         settings = Settings(
-            environment=variant, cookie_secure=True, jwt_secret="x" * 32,
+            environment=variant,
+            cookie_secure=True,
+            jwt_secret="x" * 32,
             redis_key_hmac_secret="p" * 32,
         )
         assert settings.environment == "production"
@@ -118,7 +118,9 @@ def test_production_variant_with_empty_hmac_secret_rejected():
     for variant in PRODUCTION_VARIANTS:
         with pytest.raises(ValidationError) as exc:
             Settings(
-                environment=variant, cookie_secure=True, **base_kwargs(),
+                environment=variant,
+                cookie_secure=True,
+                **base_kwargs(),
                 redis_key_hmac_secret="",
             )
         assert "LONEWOLF_REDIS_KEY_HMAC_SECRET" in str(exc.value)
@@ -127,7 +129,9 @@ def test_production_variant_with_empty_hmac_secret_rejected():
 def test_production_variant_with_valid_hmac_secret_accepted():
     for variant in PRODUCTION_VARIANTS:
         settings = Settings(
-            environment=variant, cookie_secure=True, **base_kwargs(),
+            environment=variant,
+            cookie_secure=True,
+            **base_kwargs(),
             redis_key_hmac_secret="p" * 32,
         )
         assert settings.redis_key_hmac_secret == "p" * 32
@@ -137,7 +141,9 @@ def test_production_variant_without_secure_cookies_rejected():
     for variant in PRODUCTION_VARIANTS:
         with pytest.raises(ValidationError) as exc:
             Settings(
-                environment=variant, cookie_secure=False, **base_kwargs(),
+                environment=variant,
+                cookie_secure=False,
+                **base_kwargs(),
                 redis_key_hmac_secret="p" * 32,
             )
         assert "LONEWOLF_COOKIE_SECURE" in str(exc.value)
@@ -146,7 +152,9 @@ def test_production_variant_without_secure_cookies_rejected():
 def test_production_variant_with_secure_cookies_accepted():
     for variant in PRODUCTION_VARIANTS:
         settings = Settings(
-            environment=variant, cookie_secure=True, **base_kwargs(),
+            environment=variant,
+            cookie_secure=True,
+            **base_kwargs(),
             redis_key_hmac_secret="p" * 32,
         )
         assert settings.cookie_secure is True
@@ -190,7 +198,9 @@ def test_valid_environments_accepted_and_normalized():
         assert settings.environment == expected
     for value, expected in production_variants.items():
         settings = Settings(
-            environment=value, cookie_secure=True, **base_kwargs(),
+            environment=value,
+            cookie_secure=True,
+            **base_kwargs(),
             redis_key_hmac_secret="p" * 32,
         )
         assert settings.environment == expected
@@ -226,13 +236,17 @@ def test_production_variant_protections_unchanged_after_f11():
             Settings(environment=variant, cookie_secure=True, **base_kwargs())
         assert "LONEWOLF_REDIS_KEY_HMAC_SECRET" in str(exc.value)
         settings = Settings(
-            environment=variant, cookie_secure=True, **base_kwargs(),
+            environment=variant,
+            cookie_secure=True,
+            **base_kwargs(),
             redis_key_hmac_secret="p" * 32,
         )
         assert settings.environment == "production"
         with pytest.raises(ValidationError) as exc:
             Settings(
-                environment=variant, cookie_secure=False, **base_kwargs(),
+                environment=variant,
+                cookie_secure=False,
+                **base_kwargs(),
                 redis_key_hmac_secret="p" * 32,
             )
         assert "LONEWOLF_COOKIE_SECURE" in str(exc.value)

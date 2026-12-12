@@ -33,3 +33,35 @@ class ToolOut(BaseModel):
     provider: str
     status: str
     enabled: bool
+
+
+class PageOfInvestigationsOut(BaseModel):
+    items: list[InvestigationOut]
+    next_cursor: str | None = None
+
+
+class JobOut(BaseModel):
+    id: str
+    status: str
+    attempts: int
+    max_retries: int
+    error: str | None
+    error_class: str | None
+    job_key: str | None
+    created_at: str | None
+    finished_at: str | None
+
+
+class PageOfJobsOut(BaseModel):
+    items: list[JobOut]
+    next_cursor: str | None = None
+
+
+class JobStatsOut(BaseModel):
+    queued: int
+    running: int
+    done: int
+    error: int
+    dead: int
+    stuck: int
+    cancelled: int

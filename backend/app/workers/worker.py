@@ -24,9 +24,7 @@ async def enqueue_job_id(ctx: dict, job_id: str) -> bool:
     redis = ctx.get("redis")
     if redis is None:
         return False
-    enqueued = await redis.enqueue_job(
-        JOB_HANDLER, job_id, _job_id=job_id
-    )
+    enqueued = await redis.enqueue_job(JOB_HANDLER, job_id, _job_id=job_id)
     return enqueued is not None
 
 
@@ -41,11 +39,17 @@ async def shutdown(ctx: dict) -> None:
 
 
 async def run_job(ctx: dict, job_id: str) -> str:
-    """Claim a queued job atomically and mark it done (foundation handler).
+    """Claim a queued job atomically and execute it.
 
     Delivery is at-least-once: the conditional UPDATE with the claimed
     lease token fences any worker whose lease has expired or been
     superseded. No exactly-once guarantee is claimed.
+
+    Failure lifecycle (A5-08): a failed attempt increments ``attempts`` and
+    re-queues the job until ``max_retries`` is exhausted, then the job is
+    terminal-dead with its error classification. Cancellation takes
+    precedence over execution. Every terminal transition is fenced by the
+    lease token.
     """
     async with ctx["db_sessionmaker"]() as db:
         claimed = await db.execute(
@@ -63,14 +67,57 @@ async def run_job(ctx: dict, job_id: str) -> str:
         row = claimed.first()
         if row is None:
             return "job-not-claimable"
-        lease_token = await db.scalar(
-            select(Job.lease_token).where(Job.id == row[0])
-        )
+        lease_token = await db.scalar(select(Job.lease_token).where(Job.id == row[0]))
         await db.commit()
 
         job = await db.get(Job, row[0])
         if job is None or ensure_utc(job.lease_expires_at) <= datetime.now(UTC):
             return "fenced-out"
+        if job.cancel_requested:
+            cancelled = await db.execute(
+                update(Job)
+                .where(
+                    Job.id == job.id,
+                    Job.status == JobStatus.running,
+                    Job.lease_token == lease_token,
+                )
+                .values(status=JobStatus.cancelled, finished_at=datetime.now(UTC))
+                .returning(Job.id)
+            )
+            await db.commit()
+            return "cancelled" if cancelled.first() is not None else "fenced-out"
+        try:
+            await _execute_job(ctx, job)
+        except Exception as exc:
+            attempts = (job.attempts or 0) + 1
+            exhausted = attempts >= (job.max_retries or 1)
+            now = datetime.now(UTC)
+            failed = await db.execute(
+                update(Job)
+                .where(
+                    Job.id == job.id,
+                    Job.status == JobStatus.running,
+                    Job.lease_token == lease_token,
+                )
+                .values(
+                    status=JobStatus.dead if exhausted else JobStatus.queued,
+                    attempts=attempts,
+                    error=str(exc)[:2000],
+                    error_class=type(exc).__name__,
+                    finished_at=now if exhausted else None,
+                    lease_token=None,
+                    lease_expires_at=None,
+                )
+                .returning(Job.id)
+            )
+            await db.commit()
+            if failed.first() is None:
+                return "fenced-out"
+            if not exhausted:
+                await enqueue_job_id(ctx, job_id)
+                return "retry"
+            logger.error("Job %s moved to dead-letter after %s attempts", job.id, attempts)
+            return "dead"
         finished = await db.execute(
             update(Job)
             .where(
@@ -85,6 +132,15 @@ async def run_job(ctx: dict, job_id: str) -> str:
             return "fenced-out"
         await db.commit()
         return "done"
+
+
+async def _execute_job(ctx: dict, job: Job) -> None:
+    """Execute the job payload. The foundation job is a no-op marker;
+    M2 collection jobs are dispatched here by job_key prefix."""
+    if job.job_key and job.job_key.startswith("collection:"):
+        from app.services.collections import execute_collection
+
+        await execute_collection(ctx, uuid.UUID(job.job_key.split(":", 1)[1]))
 
 
 async def reconcile_jobs(ctx: dict) -> int:
@@ -110,10 +166,15 @@ async def reconcile_jobs(ctx: dict) -> int:
         for job in running.scalars():
             if ensure_utc(job.lease_expires_at) > now:
                 continue
+            exhausted = (job.attempts or 0) >= (job.max_retries or 1)
             result = await db.execute(
                 update(Job)
                 .where(Job.id == job.id, Job.status == JobStatus.running)
-                .values(status=JobStatus.stuck)
+                .values(
+                    status=JobStatus.dead if exhausted else JobStatus.stuck,
+                    finished_at=now if exhausted else None,
+                    error_class="lease_expired",
+                )
                 .execution_options(synchronize_session=False)
             )
             actions += result.rowcount or 0
@@ -125,9 +186,7 @@ async def reconcile_jobs(ctx: dict) -> int:
             )
         )
         for job in stale_queued.scalars():
-            if ensure_utc(job.created_at) > now - timedelta(
-                seconds=QUEUED_GRACE_SECONDS
-            ):
+            if ensure_utc(job.created_at) > now - timedelta(seconds=QUEUED_GRACE_SECONDS):
                 continue
             delivered = await enqueue(ctx, str(job.id))
             if delivered:

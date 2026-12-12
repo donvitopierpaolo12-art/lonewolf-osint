@@ -35,8 +35,12 @@ async def create_user(
     db.add(user)
     await db.flush()
     await record_audit(
-        db, user_id=user_obj.id, action="users.create", resource_type="user",
-        resource_id=str(user.id), detail={"role": user.role.value},
+        db,
+        user_id=user_obj.id,
+        action="users.create",
+        resource_type="user",
+        resource_id=str(user.id),
+        detail={"role": user.role.value},
     )
     await db.commit()
     return UserOut(
@@ -72,9 +76,9 @@ async def deactivate_user(user_id: str, admin: AdminUser, db: DbSession) -> Simp
         ),
     )
     await db.execute(
-        update(Session).where(Session.user_id == user.id, Session.revoked_at.is_(None)).values(
-            revoked_at=now
-        )
+        update(Session)
+        .where(Session.user_id == user.id, Session.revoked_at.is_(None))
+        .values(revoked_at=now)
     )
     await record_audit(
         db,

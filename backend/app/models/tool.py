@@ -66,9 +66,7 @@ class Secret(Base):
     __tablename__ = "secrets"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    tool_id: Mapped[str] = mapped_column(
-        ForeignKey("tools.id", ondelete="CASCADE"), index=True
-    )
+    tool_id: Mapped[str] = mapped_column(ForeignKey("tools.id", ondelete="CASCADE"), index=True)
     purpose: Mapped[str] = mapped_column(String(64), default="tool_credential")
     key_version: Mapped[int] = mapped_column(Integer)
     ciphertext: Mapped[bytes] = mapped_column(LargeBinary)

@@ -76,9 +76,7 @@ async def require_investigation_access(
     db: DbSession, current: CurrentUser, investigation_id: uuid.UUID, write: bool = False
 ) -> Investigation:
     user, _session = current
-    result = await db.execute(
-        select(Investigation).where(Investigation.id == investigation_id)
-    )
+    result = await db.execute(select(Investigation).where(Investigation.id == investigation_id))
     investigation = result.scalar_one_or_none()
     if investigation is None:
         raise AuthError("Investigation not found.", status_code=404)  # type: ignore[call-arg]

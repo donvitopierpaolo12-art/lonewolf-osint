@@ -42,6 +42,7 @@ def lift_login_rate_limits(monkeypatch):
     monkeypatch.setattr(cfg, "login_rate_limit_ip", 10**9)
     monkeypatch.setattr(cfg, "login_rate_limit_user", 10**9)
 
+
 async def _deactivate(client: AsyncClient, admin_tokens: dict, user_id: str):
     return await client.patch(
         f"/api/v1/users/{user_id}/deactivate",
@@ -100,9 +101,7 @@ async def _reset_user(db_sessionmaker, user_id) -> None:
             ),
             {"uid": user_id},
         )
-        await db.execute(
-            text("DELETE FROM sessions WHERE user_id = :uid"), {"uid": user_id}
-        )
+        await db.execute(text("DELETE FROM sessions WHERE user_id = :uid"), {"uid": user_id})
         await db.execute(
             text("DELETE FROM refresh_token_families WHERE user_id = :uid"), {"uid": user_id}
         )
@@ -248,8 +247,7 @@ async def test_c2_lock_order_cycle_eliminated(db_sessionmaker):
         "WHERE user_id = :uid AND revoked_at IS NULL"
     )
     UPD_SESSIONS = text(
-        "UPDATE sessions SET revoked_at = now() "
-        "WHERE user_id = :uid AND revoked_at IS NULL"
+        "UPDATE sessions SET revoked_at = now() WHERE user_id = :uid AND revoked_at IS NULL"
     )
 
     # --- pre-fix order: must produce exactly one 40P01 deadlock abort -------
@@ -367,9 +365,7 @@ async def test_e_repeated_deactivation_idempotent(client, seed_users, db_session
 # ---------------------------------------------------------------------------
 
 
-async def test_f_concurrent_ops_on_distinct_users_isolated(
-    client, seed_users, db_sessionmaker
-):
+async def test_f_concurrent_ops_on_distinct_users_isolated(client, seed_users, db_sessionmaker):
     analyst_id = str(seed_users["analyst"].id)
     await login(client, "analyst@example.org", "AnalystPassw0rd!")
     viewer_tokens = await login(client, "viewer@example.org", "ViewerPassw0rd!")
@@ -403,9 +399,7 @@ async def test_f_concurrent_ops_on_distinct_users_isolated(
 # ---------------------------------------------------------------------------
 
 
-async def test_g_refresh_and_logout_all_concurrent_no_deadlock(
-    client, seed_users, db_sessionmaker
-):
+async def test_g_refresh_and_logout_all_concurrent_no_deadlock(client, seed_users, db_sessionmaker):
     from app.auth import service as auth_service
 
     analyst_id = str(seed_users["analyst"].id)
@@ -703,8 +697,7 @@ async def test_c3_logout_all_x_deactivation_statement_level_no_cycle(db_sessionm
         "WHERE user_id = :uid AND revoked_at IS NULL"
     )
     UPD_SESSIONS = text(
-        "UPDATE sessions SET revoked_at = now() "
-        "WHERE user_id = :uid AND revoked_at IS NULL"
+        "UPDATE sessions SET revoked_at = now() WHERE user_id = :uid AND revoked_at IS NULL"
     )
 
     t1_families_done = asyncio.Event()

@@ -1,4 +1,3 @@
-
 import base64
 
 import pytest
@@ -76,9 +75,7 @@ async def test_v2_encrypt_decrypt_roundtrip(db_sessionmaker, seed_users, monkeyp
         assert plaintext == b"api-key-value"
 
 
-async def test_v1_envelope_backward_compatible_decryption(
-    db_sessionmaker, seed_users, monkeypatch
-):
+async def test_v1_envelope_backward_compatible_decryption(db_sessionmaker, seed_users, monkeypatch):
     monkeypatch.setenv("LONEWOLF_MASTER_KEY_V1", TEST_KEY_V1)
 
     legacy_key = _legacy_master_key(1)
@@ -128,9 +125,7 @@ async def test_v2_tampering_detected(db_sessionmaker, seed_users, monkeypatch):
         label, version, nonce_b64, ct_b64 = raw.split(b"|", 3)
         tampered_ct = bytearray(base64.b64decode(ct_b64))
         tampered_ct[0] ^= 0xFF
-        tampered_raw = b"|".join(
-            [label, version, nonce_b64, base64.b64encode(bytes(tampered_ct))]
-        )
+        tampered_raw = b"|".join([label, version, nonce_b64, base64.b64encode(bytes(tampered_ct))])
         with pytest.raises(CryptoError):
             await decrypt(db, secret_id="s-1", purpose="tool_credential", raw=tampered_raw)
 

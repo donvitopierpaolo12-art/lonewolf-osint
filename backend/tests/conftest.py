@@ -18,9 +18,7 @@ from app.main import create_app
 from app.models import User, UserRole
 
 TEST_ORIGIN = "http://localhost:5173"
-TEST_DATABASE_URL = os.environ.get(
-    "LONEWOLF_TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:"
-)
+TEST_DATABASE_URL = os.environ.get("LONEWOLF_TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 
 
 class FakeRedis:

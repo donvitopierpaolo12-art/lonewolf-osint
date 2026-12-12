@@ -1,4 +1,3 @@
-
 import uuid
 from datetime import UTC, datetime
 
@@ -34,9 +33,7 @@ async def _user_families(db_sessionmaker, user_id) -> list[RefreshTokenFamily]:
         return list(result.scalars().all())
 
 
-async def test_deactivation_revokes_sessions_and_families(
-    client, seed_users, db_sessionmaker
-):
+async def test_deactivation_revokes_sessions_and_families(client, seed_users, db_sessionmaker):
     await login(client, "analyst@example.org", "AnalystPassw0rd!")
     admin_tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
 
@@ -63,9 +60,7 @@ async def test_refresh_after_deactivation_rejected(client, seed_users):
     assert response.status_code == 401
 
 
-async def test_refresh_after_direct_family_revocation_rejected(
-    client, seed_users, db_sessionmaker
-):
+async def test_refresh_after_direct_family_revocation_rejected(client, seed_users, db_sessionmaker):
     tokens = await login(client, "analyst@example.org", "AnalystPassw0rd!")
 
     async with db_sessionmaker() as db:
@@ -78,9 +73,7 @@ async def test_refresh_after_direct_family_revocation_rejected(
     assert response.status_code == 401
 
 
-async def test_deactivation_revokes_family_rotated_by_refresh(
-    client, seed_users, db_sessionmaker
-):
+async def test_deactivation_revokes_family_rotated_by_refresh(client, seed_users, db_sessionmaker):
     tokens = await login(client, "analyst@example.org", "AnalystPassw0rd!")
 
     rotated = await _refresh(client, tokens)
@@ -113,9 +106,7 @@ async def test_deactivation_after_interleaved_refresh_leaves_no_usable_token(
     admin_tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
 
     refresh_response = await _refresh(client, tokens)
-    deactivate_response = await _deactivate(
-        client, admin_tokens, str(seed_users["analyst"].id)
-    )
+    deactivate_response = await _deactivate(client, admin_tokens, str(seed_users["analyst"].id))
 
     assert deactivate_response.status_code == 200, deactivate_response.text
     assert refresh_response.status_code in (200, 401)
@@ -142,9 +133,7 @@ async def test_repeated_deactivation_is_idempotent(client, seed_users, db_sessio
     assert {f.id: f.revoked_at for f in families_after_second} == revoked_at_first
 
 
-async def test_deactivation_failure_rolls_back_everything(
-    client, seed_users, db_sessionmaker
-):
+async def test_deactivation_failure_rolls_back_everything(client, seed_users, db_sessionmaker):
     admin_tokens = await login(client, "admin@example.org", "AdminPassw0rd!")
 
     response = await _deactivate(client, admin_tokens, str(uuid.uuid4()))

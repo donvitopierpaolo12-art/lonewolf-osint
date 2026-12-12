@@ -15,9 +15,7 @@ from tests.conftest import TEST_ORIGIN, login
 
 async def _blocked_events(db_sessionmaker):
     async with db_sessionmaker() as db:
-        result = await db.execute(
-            select(AuditLog).where(AuditLog.action == "auth.login_blocked")
-        )
+        result = await db.execute(select(AuditLog).where(AuditLog.action == "auth.login_blocked"))
         return list(result.scalars().all())
 
 
@@ -97,9 +95,7 @@ async def test_redis_outage_fails_closed_without_audit(
     assert await _blocked_events(db_sessionmaker) == []
 
 
-async def test_successful_logins_still_work_with_audit_fixture(
-    client, seed_users, db_sessionmaker
-):
+async def test_successful_logins_still_work_with_audit_fixture(client, seed_users, db_sessionmaker):
     tokens = await login(client, "analyst@example.org", "AnalystPassw0rd!")
     assert tokens["access_token"]
     assert await _blocked_events(db_sessionmaker) == []
