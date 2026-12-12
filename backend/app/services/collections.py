@@ -84,9 +84,21 @@ async def execute_collection(ctx: dict, collection_id: uuid.UUID) -> int:
 
 
 async def _run_connector(db: AsyncSession, collection: Collection) -> int:
+    from app.api.v1.collections import _CONNECTORS
+    from app.core.config import get_settings
+
+    meta = _CONNECTORS.get(collection.connector_id)
+    if meta is None or meta["provider"] != collection.provider:
+        raise ConnectorError(
+            "INVALID_INPUT", "Collection connector/provider identity mismatch"
+        )
     input_data: dict[str, Any] = dict(collection.input_json)
     transport: httpx.AsyncBaseTransport | None = None
     if input_data.get("_mock_responses") is not None:
+        if get_settings().environment == "production":
+            raise ConnectorError(
+                "INVALID_INPUT", "Mock transports are unavailable in production"
+            )
         responses: list[httpx.Response] = [
             httpx.Response(int(r["status"]), json=r.get("json", {}))
             for r in input_data["_mock_responses"]

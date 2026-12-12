@@ -94,6 +94,12 @@ async def create_collection(
         raise AppError("Unknown connector.", status_code=400)
     if payload.capability not in meta["capabilities"]:
         raise AppError("Capability not supported by this connector.", status_code=400)
+    reserved = sorted(k for k in payload.input if k.startswith("_"))
+    if reserved:
+        raise AppError(
+            "Reserved input keys are not allowed: " + ", ".join(reserved),
+            status_code=400,
+        )
     collection = Collection(
         investigation_id=inv.id,
         connector_id=payload.connector_id,

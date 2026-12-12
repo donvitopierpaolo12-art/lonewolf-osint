@@ -2,6 +2,8 @@
 credentials BLOCKED behavior, mock-provider execution through the real
 collection pipeline, deduplication and provenance persistence."""
 
+import uuid as uuidmod
+
 import httpx
 import pytest
 from httpx import AsyncClient
@@ -107,28 +109,36 @@ async def test_collection_pipeline_persists_evidence_with_provenance(
     tokens = await _login_analyst(client)
     inv = await _mk_investigation(client, tokens, "Collection investigation")
 
-    payload = {
-        "connector_id": "github-public",
-        "capability": "user.profile",
-        "input": {
-            "login": "octocat",
-            "_mock_responses": [
-                {
-                    "status": 200,
-                    "json": {
-                        "id": 583231,
-                        "login": "octocat",
-                        "html_url": "https://github.com/octocat",
-                    },
-                }
-            ],
-        },
-    }
-    response = await client.post(
-        f"/api/v1/investigations/{inv['id']}/collections", json=payload, headers=H(tokens)
+    from app.models import Collection as CollectionModel
+
+    async with db_sessionmaker() as db:
+        collection = CollectionModel(
+            investigation_id=uuidmod.UUID(inv["id"]),
+            connector_id="github-public",
+            provider="github",
+            capability="user.profile",
+            input_json={
+                "login": "octocat",
+                "_mock_responses": [
+                    {
+                        "status": 200,
+                        "json": {
+                            "id": 583231,
+                            "login": "octocat",
+                            "html_url": "https://github.com/octocat",
+                        },
+                    }
+                ],
+            },
+        )
+        db.add(collection)
+        await db.commit()
+        collection_id = str(collection.id)
+
+    response = await client.get(
+        f"/api/v1/investigations/{inv['id']}/collections", headers=H(tokens)
     )
-    assert response.status_code == 201, response.text
-    collection_id = response.json()["id"]
+    assert response.status_code == 200
 
     count = await execute_collection(
         {"db_sessionmaker": db_sessionmaker}, __import__("uuid").UUID(collection_id)
@@ -159,16 +169,19 @@ async def test_collection_google_blocked_marks_collection_failed(
 ):
     tokens = await _login_analyst(client)
     inv = await _mk_investigation(client, tokens, "Google blocked")
-    payload = {
-        "connector_id": "google-search",
-        "capability": "search.web",
-        "input": {"query": "test"},
-    }
-    response = await client.post(
-        f"/api/v1/investigations/{inv['id']}/collections", json=payload, headers=H(tokens)
-    )
-    assert response.status_code == 201
-    collection_id = response.json()["id"]
+    from app.models import Collection as CollectionModel
+
+    async with db_sessionmaker() as db:
+        collection = CollectionModel(
+            investigation_id=uuidmod.UUID(inv["id"]),
+            connector_id="google-search",
+            provider="google",
+            capability="search.web",
+            input_json={"query": "test", "_mock_responses": [{"status": 200, "json": {}}]},
+        )
+        db.add(collection)
+        await db.commit()
+        collection_id = str(collection.id)
     await execute_collection(
         {"db_sessionmaker": db_sessionmaker}, __import__("uuid").UUID(collection_id)
     )
