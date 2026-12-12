@@ -268,15 +268,15 @@ async def revoke_all_user_sessions(
     )
     sessions = sessions_result.scalars().all()
     family_ids = list({s.token_family_id for s in sessions})
-    if sessions:
-        await db.execute(
-            update(Session).where(Session.id.in_([s.id for s in sessions])).values(revoked_at=now)
-        )
     if family_ids:
         await db.execute(
             update(RefreshTokenFamily)
             .where(RefreshTokenFamily.id.in_(family_ids), RefreshTokenFamily.revoked_at.is_(None))
             .values(revoked_at=now)
+        )
+    if sessions:
+        await db.execute(
+            update(Session).where(Session.id.in_([s.id for s in sessions])).values(revoked_at=now)
         )
     await record_audit(
         db, user_id=user_id, action="auth.logout_all", resource_type="user",

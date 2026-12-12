@@ -62,11 +62,6 @@ async def deactivate_user(user_id: str, admin: AdminUser, db: DbSession) -> Simp
         raise NotFoundError("User not found.")
     now = datetime.now(UTC)
     user.is_active = False
-    await db.execute(
-        update(Session).where(Session.user_id == user.id, Session.revoked_at.is_(None)).values(
-            revoked_at=now
-        )
-    )
     family_result = cast(
         "CursorResult[Any]",
         await db.execute(
@@ -75,6 +70,11 @@ async def deactivate_user(user_id: str, admin: AdminUser, db: DbSession) -> Simp
             .values(revoked_at=now)
             .execution_options(synchronize_session=False)
         ),
+    )
+    await db.execute(
+        update(Session).where(Session.user_id == user.id, Session.revoked_at.is_(None)).values(
+            revoked_at=now
+        )
     )
     await record_audit(
         db,
