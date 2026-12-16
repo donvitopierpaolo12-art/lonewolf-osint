@@ -148,6 +148,7 @@ jobs:
         run: |
           log="$(mktemp)"
           trap 'rm -f "$log"' EXIT
+          set +e
           attempt=1
           max_attempts=3
           while :; do
