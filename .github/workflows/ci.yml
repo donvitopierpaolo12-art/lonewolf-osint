@@ -20,6 +20,9 @@ jobs:
     services:
       postgres:
         image: postgres:16-alpine
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           POSTGRES_DB: lonewolf_ci
           POSTGRES_USER: lonewolf
@@ -33,6 +36,9 @@ jobs:
           --health-retries 10
       redis:
         image: redis:7-alpine
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         ports:
           - 6379:6379
         options: >-
@@ -125,8 +131,60 @@ jobs:
           sed -i 's/^LONEWOLF_JWT_SECRET=.*/LONEWOLF_JWT_SECRET=ci-secret-0123456789abcdef0123456789abcdef/' .env
           sed -i 's/^LONEWOLF_MASTER_KEY_V1=.*/LONEWOLF_MASTER_KEY_V1=ci-master-key/' .env
           sed -i 's/^LONEWOLF_ENVIRONMENT=.*/LONEWOLF_ENVIRONMENT=development/' .env
-      - name: Start stack
-        run: docker compose up -d --build
+      - name: Check Docker Hub credentials
+        id: dockerhub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Docker Hub credentials not configured; falling back to anonymous pulls"
+          fi
+      - name: Log in to Docker Hub
+        if: steps.dockerhub.outputs.available == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Start stack (retry transient registry failures)
+        shell: bash
+        run: |
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          attempt=1
+          max_attempts=3
+          while :; do
+            echo "::group::docker compose up -d --build (attempt ${attempt}/${max_attempts})"
+            docker compose up -d --build 2>&1 | tee "$log"
+            rc=${PIPESTATUS[0]}
+            echo "::endgroup::"
+            if [ "$rc" -eq 0 ]; then
+              exit 0
+            fi
+            if [ "$attempt" -ge "$max_attempts" ]; then
+              echo "::error::docker compose up failed (exit ${rc}) after ${attempt} attempts"
+              tail -n 50 "$log"
+              exit "$rc"
+            fi
+            if grep -Eqi '401 unauthorized|403 forbidden|authentication required|incorrect username or password|access denied|manifest unknown|manifest does not exist|invalid reference format' "$log"; then
+              echo "::error::non-transient failure (auth/manifest/config, exit ${rc}); no retry"
+              tail -n 50 "$log"
+              exit "$rc"
+            fi
+            if grep -Eqi '429 too many requests|toomanyrequests|failed to fetch oauth token|error from registry|tls handshake timeout|connection reset by peer|connection refused|i/o timeout|temporarily unavailable' "$log"; then
+              delay=$(( attempt * 20 ))
+              echo "::warning::transient registry/pull failure (exit ${rc}); retrying in ${delay}s"
+              sleep "$delay"
+            else
+              echo "::error::failure not classified as transient (exit ${rc}); no retry"
+              tail -n 50 "$log"
+              exit "$rc"
+            fi
+            attempt=$(( attempt + 1 ))
+          done
       - name: Wait for services
         run: |
           for i in $(seq 1 60); do
