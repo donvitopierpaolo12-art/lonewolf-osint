@@ -84,8 +84,13 @@ token, claims values, or crypto details; detailed diagnostics go to server logs,
 - `require_investigation_access(db, current, investigation_id, write=…)` remains the single
   authorization path for investigations, collections, evidence, tracer, workspace,
   assistant.
-- Viewer (and membership-viewer) cannot write — verified upstream behavior; the S2S scope
-  check (`osint.collect`) enforces it earlier at the gateway.
+- Viewer has **no** OSINT data access: all upstream data reads and writes are gated by
+  `AnalystUser` = `require_roles(admin, analyst)` (verified), writes additionally by
+  write membership via `require_investigation_access`. The S2S minter therefore grants
+  **no scopes** to viewer identities, and the gateway denies them `403` upstream-free.
+- The jobs router (`/jobs`, `/jobs/stats`, `/{job_id}/replay`) is `AdminUser`-gated
+  upstream; `osint.collect` never confers access to it, and the gateway must not
+  allowlist it for operator or viewer.
 - Cross-user access attempts keep returning `403` upstream; the gateway maps them to
   `404` to avoid existence disclosure.
 - The audit trail keeps recording the real actor identity for gateway-originated requests.
