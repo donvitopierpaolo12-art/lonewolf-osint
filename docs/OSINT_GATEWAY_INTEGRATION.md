@@ -130,5 +130,7 @@ mapped to `404` by the gateway.
    responsibility, not an upstream HTTP error).
 5. GitHub rate-limit responses surface as `429` with `retryAfterMs`, with provenance and
    deduplication preserved in evidence.
-6. Existing OSINT test suite (236 tests) remains green; S2S verification tests are added
+6. Existing OSINT test suite remains green — latest verified run: 226 passed, 14 skipped
+   (240 collected); the 14 PostgreSQL concurrency tests stay BLOCKED without
+   `LONEWOLF_TEST_DATABASE_URL`. S2S verification tests are added
    in the same authorized change that implements verification.

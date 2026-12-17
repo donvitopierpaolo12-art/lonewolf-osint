@@ -39,8 +39,10 @@ Required: `iss=lonewolf-server`, `aud=lonewolf-osint`, `sub` (central user id), 
 (`viewer|analyst|admin`), `scope` (subset of `osint.read osint.collect`), `iat`, `exp`
 (≤ 120 s lifetime), `nbf` (`iat - 30`), `jti` (UUID). Optional: `sid`.
 
-FastAPI verification rules (PROPOSED dependency, e.g. PyJWT + cryptography — not
-installed yet):
+FastAPI verification rules (S2S Ed25519 verification is PROPOSED — NOT IMPLEMENTED).
+PyJWT and cryptography are already present in `backend/pyproject.toml` and are used by
+the local identity system (HS256 session tokens); S2S verification does not use them
+yet:
 
 1. `alg` ∈ {EdDSA} (RS256 only in fallback mode); `none`/HS* → reject.
 2. `iss` and `aud` exact match → else `401`.
@@ -108,9 +110,9 @@ that introduces verification.
 
 ## 8. Rollout notes (non-binding, for the future implementation phase)
 
-- Verification dependency (e.g. PyJWT + cryptography) must be added to
-  `backend/pyproject.toml` by an authorized change; no dependency installation is part of
-  this documentation phase.
+- Verification will build on the PyJWT and cryptography dependencies already present in
+  `backend/pyproject.toml` (currently used only by the local HS256 auth); wiring S2S
+  Ed25519 verification is an authorized-change task and requires no new dependency.
 - Public-key configuration belongs to `backend/app/core/config.py` settings, with the same
   strict validation style used for existing settings.
 - Health endpoint (`/health/ready`) must remain unauthenticated-but-internal, as the
